@@ -11,28 +11,12 @@ struct ContentView: View {
     var body: some View {
         Group {
             if model.mode == .standard {
-                VStack(spacing: 0) {
-                    compactHeader
-                    Divider().opacity(0.55)
-                    ScrollView {
-                        standardContent
-                            .padding(24)
-                            .frame(maxWidth: .infinity, minHeight: 520, alignment: .top)
-                    }
-                    if model.screen != .games && model.screen != .qr {
-                        Divider().opacity(0.55)
-                        HStack(spacing: 8) {
-                            Image(systemName: model.isBusy ? "hourglass" : "lock.shield")
-                                .accessibilityHidden(true)
-                            Text(model.statusMessage)
-                                .lineLimit(2)
-                            Spacer(minLength: 0)
-                        }
-                        .font(.system(size: 11))
-                        .foregroundStyle(CitrusTheme.secondary)
-                        .padding(.horizontal, 24)
-                        .frame(minHeight: 44)
-                    }
+                ZStack(alignment: .top) {
+                    standardScreen
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .transition(.opacity)
+                        .id(model.screen)
+                    standardTopBar
                 }
                 .frame(height: 660)
 
@@ -103,26 +87,26 @@ struct ContentView: View {
         }
     }
 
-    private var compactHeader: some View {
-        HStack(spacing: 12) {
+    /// Floats in the transparent titlebar, to the right of the traffic lights.
+    private var standardTopBar: some View {
+        HStack(spacing: 8) {
             if model.screen != .games {
                 Button { model.showGamePicker() } label: {
-                    Image(systemName: "chevron.left").frame(width: 24, height: 28)
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
+                        Text("遊戲")
+                    }
+                    .font(.system(size: 12.5, weight: .medium))
+                    .padding(.horizontal, 10).frame(height: 24)
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(CitrusTheme.hairline))
+                    .contentShape(Capsule())
                 }
-                .buttonStyle(.borderless)
-                .help("選擇其他遊戲")
+                .buttonStyle(.plain)
+                .keyboardShortcut("[", modifiers: .command)
+                .help("選擇其他遊戲（⌘[）")
                 .accessibilityLabel("返回遊戲選擇")
                 .disabled(model.isBusy)
-            } else {
-                Image(systemName: "key.viewfinder")
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(CitrusTheme.accent)
-                    .accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                Text("CITRUSGATE").font(.system(size: 12, weight: .bold, design: .rounded)).tracking(2)
-                Text(model.selectedGame?.name ?? "遊戲登入")
-                    .font(.system(size: 11)).foregroundStyle(CitrusTheme.secondary)
             }
             Spacer()
             Menu {
@@ -139,15 +123,37 @@ struct ContentView: View {
                 }
                 Divider()
                 Button("匯出診斷紀錄…") { model.exportDiagnostics() }
-            } label: { Image(systemName: "ellipsis.circle").font(.title3) }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 28, height: 24)
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(CitrusTheme.hairline))
+            }
             .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .tint(Color.primary)
             .fixedSize()
             .accessibilityLabel("更多選項")
             .disabled(model.isBusy)
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 12)
-        .frame(height: 82)
+        .padding(.leading, 80)
+        .padding(.trailing, 14)
+        .frame(height: StandardLayout.titlebar)
+    }
+
+    @ViewBuilder
+    private var standardScreen: some View {
+        switch model.screen {
+        case .games:
+            GameShelfView(model: model)
+        case .welcome, .classic:
+            LaunchPadView(model: model, showReadiness: $showReadiness)
+        case .qr:
+            ScanView(model: model)
+        case .accounts, .otp:
+            AccountPickerView(model: model)
+        }
     }
 
     private var header: some View {
@@ -171,22 +177,6 @@ struct ContentView: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(.bar)
-    }
-
-    @ViewBuilder
-    private var standardContent: some View {
-        switch model.screen {
-        case .games:
-            gamePickerView
-        case .welcome:
-            standardWelcomeView
-        case .qr:
-            standardQRView
-        case .accounts, .otp:
-            standardAccountView
-        case .classic:
-            classicView
-        }
     }
 
     private var gamePickerView: some View {
@@ -220,55 +210,6 @@ struct ContentView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-    }
-
-    private var hasUpdateFailure: Bool {
-        if case .maintenanceOrError = model.classicUpdateStatus { return true }
-        return false
-    }
-
-    private var standardWelcomeView: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            if let game = model.selectedGame {
-                if !hasUpdateFailure {
-                    GameArtwork(game: game).frame(height: 132).clipShape(RoundedRectangle(cornerRadius: 16))
-                }
-
-            }
-            if hasUpdateFailure { ClientUpdateActionsSection(model: model) }
-            Button { model.startLogin() } label: {
-                Label(model.isBusy ? "正在準備登入…" : "產生登入 QR Code", systemImage: "qrcode.viewfinder")
-            }
-            .buttonStyle(CitrusPrimaryButton())
-            .keyboardShortcut(.defaultAction)
-            .disabled(model.isBusy)
-            if !hasUpdateFailure { ClientUpdateActionsSection(model: model) }
-            Button("啟動前檢查") { model.refreshLaunchReadiness(); showReadiness = true }
-                .buttonStyle(.link).foregroundStyle(CitrusTheme.accent)
-            Divider()
-            ExecutablePickerSection(model: model)
-        }
-    }
-
-    private var standardQRView: some View {
-        VStack(spacing: 18) {
-            CitrusSectionHeading(title: "用 Gama Play 掃碼")
-            ZStack {
-                RoundedRectangle(cornerRadius: 20).fill(.white)
-                if let image = model.qrImage {
-                    Image(nsImage: image).interpolation(.none).resizable().scaledToFit().padding(18)
-                } else { ProgressView("正在產生 QR Code…").foregroundStyle(.black) }
-            }
-            .frame(width: 264, height: 264)
-            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(CitrusTheme.hairline))
-            .accessibilityLabel("請用手機 Gama Play 掃描登入 QR Code")
-            Label(model.qrSecondsRemaining > 0 ? "等待手機確認 · 剩餘 \(model.qrSecondsRemaining) 秒" : "QR Code 已到期，請重新產生", systemImage: model.qrSecondsRemaining > 0 ? "iphone" : "clock.badge.exclamationmark")
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(model.qrSecondsRemaining <= 10 ? Color.red : CitrusTheme.secondary)
-            Button("重新產生 QR Code") { model.startLogin() }
-                .buttonStyle(.bordered)
-                .disabled(model.isBusy)
-        }
     }
 
     @ViewBuilder
@@ -377,64 +318,6 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity)
             .padding()
-        }
-    }
-
-    private var standardAccountView: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            CitrusSectionHeading(title: "選擇帳號")
-            ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(model.accounts) { account in
-                        Button { model.selectAccount(account) } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "person.crop.circle.fill").font(.system(size: 28)).foregroundStyle(CitrusTheme.accent).accessibilityHidden(true)
-                                Text(account.displayName).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
-                                Spacer(minLength: 0)
-                                Image(systemName: model.selectedAccountID == account.id ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(model.selectedAccountID == account.id ? CitrusTheme.accent : CitrusTheme.secondary)
-                                    .accessibilityHidden(true)
-                            }
-                            .padding(14)
-                            .background(model.selectedAccountID == account.id ? CitrusTheme.accent.opacity(0.09) : CitrusTheme.surface)
-                            .clipShape(RoundedRectangle(cornerRadius: 13))
-                            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(model.selectedAccountID == account.id ? CitrusTheme.accent.opacity(0.5) : CitrusTheme.hairline))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(account.displayName)，\(model.selectedAccountID == account.id ? "已選取" : "未選取")")
-                        .disabled(model.isBusy)
-                    }
-                }
-            }
-            .frame(height: min(CGFloat(model.accounts.count) * 72, 216))
-            if model.selectedAccount != nil {
-                Button { model.launchSelectedAccountViaOpen() } label: {
-                    Label(model.launchUIPhase == .launching ? "正在啟動…" : "啟動遊戲", systemImage: "play.fill")
-                }
-                .buttonStyle(CitrusPrimaryButton())
-                .keyboardShortcut(.defaultAction)
-                .disabled(model.areLaunchButtonsDisabled)
-                HStack {
-                    Button("以 Cyder 開啟") { model.launchSelectedAccountViaCyder() }.disabled(model.areLaunchButtonsDisabled)
-                    if model.selectedGame?.id == GameDefinition.mapleStory.id {
-                        Button("橘子遊戲管理器") { model.launchSelectedAccountViaGGMScheme() }.disabled(model.areLaunchButtonsDisabled)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .controlSize(.small)
-            }
-            if !model.launchStatusText.isEmpty {
-                Label(model.launchStatusText, systemImage: model.launchUIPhase == .launched ? "checkmark.circle.fill" : "hourglass")
-                    .font(.callout).foregroundStyle(model.launchUIPhase == .launched ? Color.green : CitrusTheme.secondary)
-            }
-            if model.selectedGame?.supportsAutomaticLogin == false, model.launchedAccountID != nil {
-                HStack {
-                    Button("複製帳號") { model.copyAccountID() }
-                    Button("複製 OTP") { model.copyOTP() }
-                }
-            }
-            Divider()
-            ExecutablePickerSection(model: model)
         }
     }
 
@@ -943,7 +826,7 @@ private struct ExecutablePickerSection: View {
 
 }
 
-private struct GameArtwork: View {
+struct GameArtwork: View {
     let game: GameDefinition
 
     var body: some View {

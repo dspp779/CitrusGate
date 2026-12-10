@@ -24,6 +24,12 @@ enum CitrusTheme {
             ? NSColor(calibratedRed: 0.16, green: 0.08, blue: 0.02, alpha: 1)
             : NSColor.white
     })
+    /// Success green that stays readable on both window backgrounds.
+    static let ok = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(calibratedRed: 0.33, green: 0.80, blue: 0.47, alpha: 1)
+            : NSColor(calibratedRed: 0.10, green: 0.52, blue: 0.24, alpha: 1)
+    })
     static let surface = Color(nsColor: .controlBackgroundColor)
     static let hairline = Color.primary.opacity(0.10)
 }
@@ -91,34 +97,23 @@ struct CitrusSectionHeading: View {
 struct LaunchReadinessView: View {
     @ObservedObject var model: AppModel
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             CitrusSectionHeading(title: "啟動前檢查")
-            ForEach(model.readinessItems) { item in
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: item.isReady ? "checkmark.circle.fill" : "exclamationmark.circle")
-                        .foregroundStyle(item.isReady ? Color.green : CitrusTheme.accent)
-                        .font(.title3)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.title).font(.headline)
-                        Text(item.detail).font(.callout).foregroundStyle(CitrusTheme.secondary)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(item.title)，\(item.isReady ? "已就緒" : "需要處理")，\(item.detail)")
-            }
-            HStack {
+            ReadinessCard(rows: model.readinessItems.map { item in
+                ReadinessRow(state: item.isReady ? .ok : .warn, title: item.title, detail: item.detail)
+            })
+            HStack(spacing: 8) {
                 Button("選擇遊戲主程式…") { model.chooseExecutable(); model.refreshLaunchReadiness() }
                 if model.selectedGame?.id == GameDefinition.mapleStoryClassic.id && !model.isNexonPlugHandler {
                     Button("設定登入連結") { model.claimNexonPlugHandler(); model.refreshLaunchReadiness() }
                 }
+                Button("重新檢查") { model.refreshLaunchReadiness() }
+                Spacer(minLength: 0)
             }
             Link("查看安裝說明", destination: URL(string: model.selectedGame?.id == GameDefinition.mapleStoryClassic.id
                 ? "https://github.com/dspp779/CitrusGate/blob/main/docs/macos-player-guide-classic.md"
                 : "https://github.com/dspp779/CitrusGate/blob/main/docs/macos-player-guide.md")!)
             .foregroundStyle(CitrusTheme.accent)
-            Button("重新檢查") { model.refreshLaunchReadiness() }
         }
         .padding(28)
         .frame(width: 440)

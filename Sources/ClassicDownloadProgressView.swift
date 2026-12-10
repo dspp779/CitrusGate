@@ -15,13 +15,15 @@ struct ClassicDownloadProgressView: View {
                 Image(systemName: state.phase == .patching ? "wrench.and.screwdriver" : "arrow.down.circle")
                     .font(.system(size: 30, weight: .light)).foregroundStyle(CitrusTheme.accent).accessibilityHidden(true)
             }
+            DownloadPhaseBar(current: state.phase)
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text(state.isCheckingIntegrity ? "檢查檔案完整性" : state.phase.rawValue).font(.headline)
                     Spacer()
                     if let overall = state.overall {
                         Text(overall.fraction, format: .percent.precision(.fractionLength(0)))
-                            .font(.system(.title2, design: .rounded).bold()).monospacedDigit()
+                            .font(.system(size: 30, weight: .semibold, design: .rounded)).monospacedDigit()
+                            .contentTransition(.numericText())
                     }
                 }
                 if let overall = state.overall {
@@ -72,5 +74,46 @@ struct ClassicDownloadProgressView: View {
         case .minorPatch: return "正在更新遊戲主程式。"
         case .finishing: return "正在確認本次更新結果。"
         }
+    }
+}
+
+/// Five-stage strip so a long update shows where it is, not just a percentage.
+struct DownloadPhaseBar: View {
+    let current: ClientDownloadPhase
+
+    static let stages = ["準備", "檢查", "下載", "套用", "完成"]
+
+    static func stageIndex(_ phase: ClientDownloadPhase) -> Int {
+        switch phase {
+        case .preparing: return 0
+        case .checking: return 1
+        case .downloading: return 2
+        case .patching, .minorPatch: return 3
+        case .finishing: return 4
+        }
+    }
+
+    var body: some View {
+        let active = Self.stageIndex(current)
+        HStack(spacing: 6) {
+            ForEach(Array(Self.stages.enumerated()), id: \.offset) { index, title in
+                VStack(alignment: .leading, spacing: 6) {
+                    Capsule()
+                        .fill(index < active ? CitrusTheme.ok : index == active ? CitrusTheme.fill : CitrusTheme.hairline)
+                        .frame(height: 4)
+                    HStack(spacing: 3) {
+                        if index < active {
+                            Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(CitrusTheme.ok)
+                        }
+                        Text(title)
+                            .font(.system(size: 11.5, weight: index == active ? .semibold : .regular))
+                            .foregroundStyle(index == active ? Color.primary : CitrusTheme.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("第 \(active + 1) 階段，共 \(Self.stages.count) 階段：\(Self.stages[active])")
     }
 }

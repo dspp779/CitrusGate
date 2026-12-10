@@ -28,6 +28,7 @@ final class AppModel: ObservableObject {
     private static let executablePathPrefix = "ExecutablePath."
     private static let advancedLaunchCommandStyleKey = "AdvancedLaunchCommandStyle"
     private static let ggmWebStartPathKey = "GGMWebStartPath"
+    private static let lastGameIDKey = "LastGameID"
     private static let officialNexonPlugAppPath =
         "/Library/Application Support/Nexon/Plug/NexonPlug.app"
     private static let nexonPlugScheme = "NexonPlug"
@@ -57,7 +58,12 @@ final class AppModel: ObservableObject {
     @Published var screen: AppScreen = .games
     @Published private(set) var selectedGameID: String?
     @Published var qrImage: NSImage?
-    @Published var qrSecondsRemaining = 60
+    /// Beanfun QR codes stay valid for this many seconds after creation.
+    static let qrLifetime = 60
+    @Published var qrSecondsRemaining = AppModel.qrLifetime
+    /// The game picked most recently, remembered across launches for the shelf.
+    @Published private(set) var lastGameID: String?
+    @Published private(set) var launchEnvironment = LaunchEnvironmentSummary(route: nil)
     @Published var accounts: [GameAccount] = []
     @Published var selectedAccountID: String?
     @Published var otp: OTPResult?
@@ -148,6 +154,7 @@ final class AppModel: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         selectedGameID = nil
+        lastGameID = defaults.string(forKey: Self.lastGameIDKey)
         executablePath = ""
         let storedGGMPath = defaults.string(forKey: Self.ggmWebStartPathKey) ?? ""
         ggmWebStartPath = BeanfunWebStartOTP.resolvedWebStartPath(stored: storedGGMPath)
@@ -183,10 +190,12 @@ final class AppModel: ObservableObject {
 
     #if UI_PREVIEW
     private var previewLinkOverride = false
+    private var previewEnvironmentOverride = false
 
     func configurePreview(_ state: String) {
         didStartManifestRefresh = true
         if state == "games" { return }
+        if state == "games-returning" { lastGameID = GameDefinition.mapleStoryClassic.id; return }
         selectGame(state.hasPrefix("classic") ? .mapleStoryClassic : .mapleStory, autoPickExecutable: false)
         statusMessage = "準備登入"
         if state == "qr" || state == "expired" {
@@ -226,6 +235,20 @@ final class AppModel: ObservableObject {
                     ? NexonPlugLinkCheck(state: .otherApp(name: "CitrusGate Legacy"), otherCopies: [])
                     : NexonPlugLinkCheck(state: .linked, otherCopies: [old])
             isNexonPlugHandler = nexonPlugLink.isLinked
+        } else if state == "ready" || state == "launched" {
+            classicUpdateStatus = .upToDate
+            clientUpdateDetail = ""
+            previewEnvironmentOverride = true
+            launchEnvironment = LaunchEnvironmentSummary(route: .cyder)
+            if state == "launched" {
+                screen = .accounts
+                accounts = [GameAccount(id: "preview-a", sn: "fixture-a", displayName: "我的冒險帳號"),
+                            GameAccount(id: "preview-b", sn: "fixture-b", displayName: "很長的帳號名稱，用來檢查文字換行與按鈕是否完整顯示")]
+                selectedAccountID = accounts.first?.id
+                launchedAccountID = accounts.first?.id
+                launchUIPhase = .launched
+                launchStatusText = "已啟動新楓之谷"
+            }
         } else if state == "readiness" {
             readinessItems = [LaunchReadinessItem(title: "遊戲主程式", detail: "請選擇 MapleStory.exe。", isReady: false),
                               LaunchReadinessItem(title: "啟動環境", detail: "請安裝 Cyder，或設定 .exe 的預設開啟程式。", isReady: false)]
@@ -238,6 +261,11 @@ final class AppModel: ObservableObject {
     var selectedGame: GameDefinition? {
         guard let selectedGameID else { return nil }
         return games.first { $0.id == selectedGameID }
+    }
+
+    var lastGame: GameDefinition? {
+        guard let lastGameID else { return nil }
+        return games.first { $0.id == lastGameID }
     }
 
     var selectedAccount: GameAccount? {
@@ -302,6 +330,8 @@ final class AppModel: ObservableObject {
         classicUpdateCheckTask?.cancel()
         classicUpdateStatus = .none
         selectedGameID = game.id
+        lastGameID = game.id
+        defaults.set(game.id, forKey: Self.lastGameIDKey)
         executablePath = defaults.string(forKey: executablePathKey(for: game)) ?? ""
         clientUpdateDetail = ""
         refreshLaunchReadiness()
@@ -379,12 +409,12 @@ final class AppModel: ObservableObject {
                 screen = .qr
                 isBusy = false
                 statusMessage = "請使用 Gama Play 掃描 QR code"
-                qrSecondsRemaining = 60
+                qrSecondsRemaining = Self.qrLifetime
 
                 while !Task.isCancelled {
                     qrSecondsRemaining = max(
                         0,
-                        60 - Int(Date().timeIntervalSince(qr.createdAt))
+                        Self.qrLifetime - Int(Date().timeIntervalSince(qr.createdAt))
                     )
                     if qrSecondsRemaining == 0 {
                         throw BeanfunError.expired("QR code 已過期，請重新產生")
@@ -632,6 +662,13 @@ final class AppModel: ObservableObject {
     /// Deprecated alias kept for the advanced-mode launch button.
     func launchGame() {
         launchViaOpen()
+    }
+
+    /// Standard mode's single launch button: the system default app when one is
+    /// set for .exe, otherwise Cyder, so the button works with either setup.
+    func launchSelectedAccountPreferred() {
+        if launchEnvironment.route == .cyder { launchSelectedAccountViaCyder() }
+        else { launchSelectedAccountViaOpen() }
     }
 
     func launchSelectedAccountViaOpen() {
@@ -1432,10 +1469,14 @@ final class AppModel: ObservableObject {
     }
 
     func refreshLaunchReadiness() {
-        guard let game = selectedGame else { readinessItems = []; return }
+        #if UI_PREVIEW
+        if previewEnvironmentOverride { return }
+        #endif
+        guard let game = selectedGame else { readinessItems = []; launchEnvironment = LaunchEnvironmentSummary(route: nil); return }
         let issue = LaunchPreflight.fileProblem(path: normalizedExecutablePath, expectedName: game.executableName)
         let defaultApp = hasValidExecutable ? LaunchPreflight.application(for: .defaultApplication, executable: normalizedExecutablePath) : nil
         let cyder = NSWorkspace.shared.urlForApplication(withBundleIdentifier: OpenLauncher.cyderBundleIdentifier)
+        launchEnvironment = LaunchEnvironmentSummary(route: defaultApp != nil ? .defaultApplication : cyder != nil ? .cyder : nil)
         readinessItems = [
             LaunchReadinessItem(title: "遊戲主程式", detail: issue ?? "檔案可讀取", isReady: issue == nil),
             LaunchReadinessItem(title: "系統預設開啟程式", detail: defaultApp != nil ? "已設定 .exe 的開啟程式" : "尚未設定預設程式，可改用 Cyder 啟動。", isReady: defaultApp != nil),
@@ -1716,7 +1757,7 @@ final class AppModel: ObservableObject {
         ggmTicketState = .none
         launchedAccountID = nil
         qrImage = nil
-        qrSecondsRemaining = 60
+        qrSecondsRemaining = Self.qrLifetime
         isBusy = false
         resetLaunchUI()
     }

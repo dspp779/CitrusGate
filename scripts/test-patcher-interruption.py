@@ -25,8 +25,8 @@ root = pathlib.Path(sys.argv[1]).resolve()
 root.mkdir(parents=True, exist_ok=True)
 upstream = pathlib.Path(sys.argv[2]).resolve()
 for name, expected in {
-    "nxdl_darwin": "e200004877ce629a1f3103da2bbb1c3235c15dafcfe7996ac0907e09f481e34e",
-    "cmsdl_darwin": "9e39d11a4158e322762fef2e32740a064420eeb8c583edf4a1183fbde3c197ff",
+    "nxdl_darwin": "0f9d66f337e9b546af8bd339b8ab6c681d54c4667171fde0df9d89b35fe0373d",
+    "cmsdl_darwin": "adc39013aebb63c804d65284555f844bd57df8cc7beeac13609098a81d4e91ed",
 }.items():
     assert hashlib.sha256((upstream / name).read_bytes()).hexdigest() == expected, "unexpected patcher binary"
 old_hash, new_hash = "1" * 32, "2" * 32
@@ -132,7 +132,7 @@ with (root / "nx-retry.log").open("wb") as log:
     assert process.wait(timeout=120) == 0
 with (nx / changed).open("rb") as f:
     assert f.read(1) == b"A", "fixture did not reproduce unsafe reapplication"
-print("CONFIRMED nxdl prerelease9: killed after file replacement; direct retry exits 0 with incorrect output", flush=True)
+print("CONFIRMED pinned nxdl: killed after file replacement; direct retry exits 0 with incorrect output", flush=True)
 
 # Recreate a clean old tree. An isolated transaction retry starts here rather
 # than reusing nx-unprotected's partially applied client.
@@ -197,5 +197,5 @@ with (root / "cms-retry.log").open("wb") as log:
 expected = hashlib.sha256(payload).hexdigest()
 for name in names:
     assert hashlib.sha256((cms / name).read_bytes()).hexdigest() == expected
-print("PASS cmsdl 0.2.9: actual patch-file apply killed mid-commit; retry produces all 64 expected file hashes (synthetic create records)", flush=True)
+print("PASS pinned cmsdl: actual patch-file apply killed mid-commit; retry produces all 64 expected file hashes (synthetic create records)", flush=True)
 server.shutdown()

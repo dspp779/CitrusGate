@@ -1,19 +1,21 @@
 # nxdl 與經典版下載／更新
 
-最後更新：2026-10-30
+最後更新：2026-12-10
 
 Beanfun OTP 以子行程執行固定版本的官方上游工具；不內嵌 nxdl 原始碼。
 
 | 項目 | 值 |
 | --- | --- |
-| 上游版本 | `v0.1.2-prerelease9`（預發行版） |
+| 上游版本 | `v0.1.3-prerelease1`（預發行版） |
 | 二進位 | `nxdl_darwin`，arm64 + x86_64 |
-| SHA-256 | `e200004877ce629a1f3103da2bbb1c3235c15dafcfe7996ac0907e09f481e34e` |
+| SHA-256 | `0f9d66f337e9b546af8bd339b8ab6c681d54c4667171fde0df9d89b35fe0373d` |
 | 遊戲別名 | `tms_cw` |
 | 主程式 | `Maplestory_Classic.exe` |
 | 工具最低系統 | macOS 11.0（已檢查兩個架構的 Mach-O） |
 
-來源：[release](https://github.com/HikariCalyx/nxdl/releases/tag/v0.1.2-prerelease9)。每次重用／下載快取都驗證 SHA-256；不自動追蹤 latest。
+來源：[release](https://github.com/HikariCalyx/nxdl/releases/tag/v0.1.3-prerelease1)。每次重用／下載快取都驗證 SHA-256；不自動追蹤 latest。
+
+prerelease1 相對 prerelease9 只修改 NXL 下載路線（`nxl.rs`、`resume.rs`、`cli.rs`）的續傳；經典版使用的 NGM 路線（`ngm.rs`）未變，仍不支援差分指令 `0x00`、`0x08`、`0x18`，App 的相容解碼仍是必要的。
 
 ## 路徑問題
 

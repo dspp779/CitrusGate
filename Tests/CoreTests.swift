@@ -738,12 +738,12 @@ enum CoreTests {
 
     private static func testCmsdlBinaryPin() throws {
         try expect(
-            GameClientToolConfig.cmsdlMapleStory.releaseTag == "v0.2.9",
+            GameClientToolConfig.cmsdlMapleStory.releaseTag == "v0.3.2",
             "cmsdl tag"
         )
         try expect(
             GameClientToolConfig.cmsdlMapleStory.sha256Hex
-                == "9e39d11a4158e322762fef2e32740a064420eeb8c583edf4a1183fbde3c197ff",
+                == "adc39013aebb63c804d65284555f844bd57df8cc7beeac13609098a81d4e91ed",
             "cmsdl sha"
         )
         try expect(

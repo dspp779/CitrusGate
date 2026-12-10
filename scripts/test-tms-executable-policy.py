@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise cmsdl 0.2.9 against a same-major, independently changed EXE.
+"""Exercise the pinned cmsdl against a same-major, independently changed EXE.
 
 The altered EXE is a synthetic stand-in for a client-side update. It is never
 executed and is not claimed to be an authentic newer game release.
@@ -12,7 +12,7 @@ import sys
 import urllib.request
 
 root, client, binary = map(lambda value: pathlib.Path(value).resolve(), sys.argv[1:4])
-assert hashlib.sha256(binary.read_bytes()).hexdigest() == "9e39d11a4158e322762fef2e32740a064420eeb8c583edf4a1183fbde3c197ff"
+assert hashlib.sha256(binary.read_bytes()).hexdigest() == "adc39013aebb63c804d65284555f844bd57df8cc7beeac13609098a81d4e91ed"
 root.mkdir(parents=True, exist_ok=True)
 target = root / "same-major-changed-exe"
 target.mkdir(exist_ok=True)

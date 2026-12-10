@@ -32,11 +32,11 @@ struct GameClientToolConfig: Equatable {
     )
 
     static let cmsdlMapleStory = GameClientToolConfig(
-        releaseTag: "v0.2.9",
+        releaseTag: "v0.3.2",
         binaryRemoteURL: URL(
-            string: "https://github.com/HikariCalyx/cmsdl/releases/download/v0.2.9/cmsdl_darwin"
+            string: "https://github.com/HikariCalyx/cmsdl/releases/download/v0.3.2/cmsdl_darwin"
         )!,
-        sha256Hex: "9e39d11a4158e322762fef2e32740a064420eeb8c583edf4a1183fbde3c197ff",
+        sha256Hex: "adc39013aebb63c804d65284555f844bd57df8cc7beeac13609098a81d4e91ed",
         cacheFolderName: "cmsdl",
         binaryFileName: "cmsdl_darwin",
         gameAlias: "tms",
@@ -603,6 +603,9 @@ enum NxdlDownloaderError: LocalizedError {
     case pathNormalizeFailed(String)
     case cancelled
     case incompleteUpdate(String)
+    /// cmsdl 0.3+ resolves `latest` across the production and QA manifests.
+    /// A build only the QA (test) manifest publishes is not for players yet.
+    case preReleaseOnly
 
     var errorDescription: String? {
         switch self {
@@ -620,6 +623,8 @@ enum NxdlDownloaderError: LocalizedError {
         case let .pathNormalizeFailed(message):
             return "無法還原下載檔案路徑：\(message)"
         case let .incompleteUpdate(message): return message
+        case .preReleaseOnly:
+            return "新版本目前只在測試頻道發布，正式發布後才能更新；已保留既有遊戲檔案。"
         case .cancelled:
             return "下載已取消"
         }
@@ -628,8 +633,8 @@ enum NxdlDownloaderError: LocalizedError {
 
 /// SHA-256 helpers for the pinned `nxdl_darwin` binary (CommonCrypto → macOS 10.12+).
 enum NxdlBinaryIntegrity {
-    /// `shasum -a 256` of HikariCalyx/nxdl `v0.1.2-prerelease9` / `nxdl_darwin`.
-    static let expectedSHA256Hex = "e200004877ce629a1f3103da2bbb1c3235c15dafcfe7996ac0907e09f481e34e"
+    /// `shasum -a 256` of HikariCalyx/nxdl `v0.1.3-prerelease1` / `nxdl_darwin`.
+    static let expectedSHA256Hex = "0f9d66f337e9b546af8bd339b8ab6c681d54c4667171fde0df9d89b35fe0373d"
 
     static func sha256Hex(of data: Data) -> String {
         data.withUnsafeBytes { rawBuffer -> String in
@@ -723,9 +728,9 @@ enum WindowsPathFilenameNormalizer {
 }
 
 final class NxdlDownloader {
-    static let releaseTag = "v0.1.2-prerelease9"
+    static let releaseTag = "v0.1.3-prerelease1"
     static let binaryRemoteURL = URL(
-        string: "https://github.com/HikariCalyx/nxdl/releases/download/v0.1.2-prerelease9/nxdl_darwin"
+        string: "https://github.com/HikariCalyx/nxdl/releases/download/v0.1.3-prerelease1/nxdl_darwin"
     )!
     /// Must match `NxdlBinaryIntegrity.expectedSHA256Hex` for this releaseTag.
     static let binarySHA256Hex = NxdlBinaryIntegrity.expectedSHA256Hex
@@ -982,7 +987,12 @@ final class NxdlDownloader {
                             throw NxdlDownloaderError.processFailed(-1, "更新查詢逾時，請重試。")
                         }
                         if config == .cmsdlMapleStory {
-                            completion(.success(try ClientUpdateInspection.cmsdl(exitCode: process.terminationStatus, output: output)))
+                            // cmsdl's `latest` may be a QA-only build; compare
+                            // with what the production manifest publishes.
+                            let info = try? self.fetchUpdateJSON(URL(string: "https://maplestory-download.beanfun.com/maplestory/productInfo.json")!,
+                                checkCancelled: { if self.currentEpoch != epoch { throw NxdlDownloaderError.cancelled } })
+                            let production = (info?["version"] as? String).flatMap { ClientUpdateInspection.capture(#"(\d+)"#, $0) }.flatMap(Int.init)
+                            completion(.success(try ClientUpdateInspection.cmsdl(exitCode: process.terminationStatus, output: output, production: production)))
                         } else {
                             guard process.terminationStatus == 0, let json = Self.extractJSONObjectText(from: output) else {
                                 throw NxdlDownloaderError.processFailed(process.terminationStatus, output)
@@ -1423,6 +1433,9 @@ final class NxdlDownloader {
                     case let .failure(error):
                         if self.currentEpoch != epoch { transaction.discard(); completion(.failure(NxdlDownloaderError.cancelled)); return }
                         guard operation == .patch else { finish(result); return }
+                        // A full repair targets the production manifest and
+                        // cannot reach a QA-only build either; skip the rescan.
+                        if case NxdlDownloaderError.preReleaseOnly? = error as? NxdlDownloaderError { finish(result); return }
                         var patchError = error
                         if config == .nxdlClassic, let failure = error as? NxdlDownloaderError,
                            case let .processFailed(_, detail) = failure, detail.contains("unknown patch opcode") {
@@ -1727,6 +1740,7 @@ final class NxdlDownloader {
                 var minorInstalled = false
                 var executableRetained = false
                 var noMinorPublished = false
+                var preReleaseTarget = false
                 func emit(_ updates: [NxdlDownloadUpdate]) {
                     for update in updates {
                         onUpdate(update)
@@ -1740,6 +1754,12 @@ final class NxdlDownloader {
                             if lines.count > 200 { lines.removeFirst(lines.count - 200) }
                             let lower = message.lowercased()
                             if lower.contains("unknown patch opcode") { unsupportedPatchOpcode = message }
+                            // cmsdl logs this before downloading anything; stop
+                            // instead of patching toward an unreleased build.
+                            if config == .cmsdlMapleStory, lower.contains("published in the qa manifest") {
+                                preReleaseTarget = true
+                                if process.isRunning { process.terminate() }
+                            }
                             if lower.contains("maplestory.exe updated.") || lower.contains("replaced with the downloaded hotfix") { minorInstalled = true }
                             if lower.contains("maplestory.exe: kept as is") || lower.contains("keeping the existing file") { executableRetained = true }
                             if lower.contains("no minor patch available") || lower.contains("no minor patch.") { noMinorPublished = true }
@@ -1760,6 +1780,7 @@ final class NxdlDownloader {
                 if !carry.isEmpty { emit(parser.ingest(String(decoding: carry, as: UTF8.self))) }
                 emit(parser.finish())
                 process.waitUntilExit()
+                if preReleaseTarget && self.currentEpoch == epoch { throw NxdlDownloaderError.preReleaseOnly }
                 guard self.currentEpoch == epoch, process.terminationReason != .uncaughtSignal else {
                     throw NxdlDownloaderError.cancelled
                 }

@@ -1,16 +1,22 @@
 # cmsdl 與 TMS 安裝／更新
 
-最後更新：2026-10-30
+最後更新：2026-12-10
 
 | 項目 | 值 |
 | --- | --- |
-| 上游版本 | `v0.2.9` |
+| 上游版本 | `v0.3.2` |
 | 二進位 | `cmsdl_darwin`，arm64 + x86_64 |
-| SHA-256 | `9e39d11a4158e322762fef2e32740a064420eeb8c583edf4a1183fbde3c197ff` |
+| SHA-256 | `adc39013aebb63c804d65284555f844bd57df8cc7beeac13609098a81d4e91ed` |
 | 別名／主程式 | `tms`／`MapleStory.exe` |
 | 工具最低系統 | macOS 11.0 |
 
-來源：[release](https://github.com/HikariCalyx/cmsdl/releases/tag/v0.2.9)。下載與重用快取時驗證 SHA-256。
+來源：[release](https://github.com/HikariCalyx/cmsdl/releases/tag/v0.3.2)。下載與重用快取時驗證 SHA-256。
+
+## 0.3.x 的測試頻道版本
+
+0.3.0 起 `tms --patch latest` 與 `--upgrade-path-check latest` 同時讀取正式（`productInfo.json`）與測試（`productInfo_qa.json`）清單，取較新者。正式版尚未發布前，目標可能是只在測試頻道發布的版本；補丁尚未發布時查詢以結束代碼 1 回報，且不輸出 `pre-release:`。
+
+App 另取正式清單版本比對：查詢目標大於正式版本時視為已是最新，不提供更新，也不觸發完整檔案掃描。補丁執行中若 cmsdl 記錄目標來自 QA 清單，App 立即停止工具且不改走完整修復。提交前仍以正式清單驗證全部資料，測試版本無法被提交。正式清單無法取得時沿用 cmsdl 的路線。
 
 ## 更新路線
 
@@ -33,7 +39,7 @@ App 將大小預估與更新判斷分開。已安裝的客戶端先做 `--upgrad
 | 100 | 伺服器無法連線，停止並提供重試 |
 | 其他／未知輸出 | 停止，不猜測版本或繼續修改檔案 |
 
-上游 0.2.9 的非 Windows 路線也會取得 `ExePatch.dat` 並安裝為 `MapleStory.exe`；不需要執行 Windows 安裝器。補丁器是 best-effort，故 App 另追蹤小更新警告，不能僅因 exit 0 宣告所有更新已確認。
+上游 0.2.9 起的非 Windows 路線也會取得 `ExePatch.dat` 並安裝為 `MapleStory.exe`；不需要執行 Windows 安裝器。補丁器是 best-effort，故 App 另追蹤小更新警告，不能僅因 exit 0 宣告所有更新已確認。
 
 ## 空間與資料保留
 

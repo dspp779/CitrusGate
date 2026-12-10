@@ -510,7 +510,14 @@ enum ClientUpdateInspection {
             downloadBytes: nil, temporaryBytes: nil)
     }
 
-    static func cmsdl(exitCode: Int32, output: String) throws -> ClientUpdatePlan {
+    static func cmsdl(exitCode: Int32, output: String, production: Int? = nil) throws -> ClientUpdatePlan {
+        if exitCode == 0 || exitCode == 1,
+           let current = capture(#"(?m)^current version:\s+(\d+)"#, output).flatMap(Int.init),
+           let target = capture(#"(?m)^target version:\s+(\d+)"#, output).flatMap(Int.init),
+           let plan = preReleasePlan(current: current, target: target, production: production,
+                                     flagged: output.contains("pre-release:")) {
+            return plan
+        }
         switch exitCode {
         case 1, 2, 3:
             let reason = exitCode == 1 ? "沒有適用的補丁路線" : exitCode == 2 ? "補丁下載量大於完整客戶端" : "無法辨識本機版本"
@@ -546,6 +553,22 @@ enum ClientUpdateInspection {
         return ClientUpdatePlan(operation: .patch, isCurrent: currentAndComplete,
             detail: currentAndComplete ? "主版本一致；仍可重新檢查小更新與遊戲檔案。" : "V\(current) → V\(target)" + (minor ? "，包含主程式小更新" : "，使用差分更新"),
             downloadBytes: bytes > 0 ? bytes : nil, temporaryBytes: nil)
+    }
+
+    /// cmsdl 0.3+ resolves `latest` across the production and QA (test)
+    /// manifests, so its target can be a build players cannot use yet. Then
+    /// cmsdl either prints `pre-release:     yes (...)` (`flagged`, exit 0) or,
+    /// when the QA patch is not published, exits 1 with no such line.
+    /// `production` is the production productInfo.json version (e.g. 284 for
+    /// "V284"), or nil when it could not be fetched.
+    /// Return the plan to show instead of cmsdl's, or nil to use cmsdl's.
+    static func preReleasePlan(current: Int, target: Int, production: Int?, flagged: Bool) -> ClientUpdatePlan? {
+        // Without the production version, keep cmsdl's plan; the patch-time
+        // guard and production-manifest verification still block a QA build.
+        guard let production, target > production else { return nil }
+        return ClientUpdatePlan(operation: .patch, isCurrent: true,
+            detail: "V\(target) 目前只在測試頻道發布；正式發布後即可更新。",
+            downloadBytes: nil, temporaryBytes: nil)
     }
 
     static func capture(_ pattern: String, _ text: String) -> String? {

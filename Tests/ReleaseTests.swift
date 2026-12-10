@@ -75,6 +75,15 @@ enum ReleaseTests {
         catch is NxdlDownloaderError { }
         let noMinor = "current version: 283\ntarget version: 283\npatches needed: 0 (0 B)"
         try check(tryCurrent(noMinor), "current only when no major/minor is offered")
+        // cmsdl 0.3+ may target a build only the QA manifest publishes.
+        let qaFlagged = "current version: 284\ntarget version:  285\npre-release:     yes (published in the QA manifest)\npatches needed:  1 (1.00 GiB)"
+        try check(try ClientUpdateInspection.cmsdl(exitCode: 0, output: qaFlagged, production: 284).isCurrent, "QA-only patch route is not offered")
+        let qaUnpublished = "current version: 284\ntarget version:  285\nerror: no applicable patch can be found"
+        let unpublishedPlan = try ClientUpdateInspection.cmsdl(exitCode: 1, output: qaUnpublished, production: 284)
+        try check(unpublishedPlan.isCurrent && unpublishedPlan.operation == .patch, "unpublished QA patch must not trigger a full rescan")
+        try check(!(try ClientUpdateInspection.cmsdl(exitCode: 0, output: qaFlagged, production: 285).isCurrent), "released version is still offered")
+        try check(try ClientUpdateInspection.cmsdl(exitCode: 1, output: qaUnpublished, production: nil).operation == .download, "unknown production keeps cmsdl's route")
+        try check(NxdlDownloaderError.preReleaseOnly.localizedDescription.contains("測試頻道"), "QA guard explains the stop")
         let json = #"{"manifest_url":"https://example.invalid/af9e2524da1d4adc8f9fb4c44004e615","total_size":5}"#
         try check(try ClientUpdateInspection.classic(json: json, directory: root).operation == .download,
                   "old client without marker must not attempt differential patch")

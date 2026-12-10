@@ -144,6 +144,73 @@ enum ReleaseTests {
         try check(try String(contentsOf: transactionRoot.appendingPathComponent("game.dat")) == "committed-before-crash", "crash cleanup must not restore old backup over committed client")
         try check(!FileManager.default.fileExists(atPath: crashWorkspace.path), "crash cleanup removes private backup")
 
+        // Volumes without RENAME_SWAP (exFAT, FAT, HFS+) commit with two renames.
+        let fm = FileManager.default
+        func game(_ url: URL) throws -> String { try String(contentsOf: url.appendingPathComponent("game.dat"), encoding: .utf8) }
+        func token(_ t: ClientUpdateTransaction) throws -> String {
+            (try JSONSerialization.jsonObject(with: Data(contentsOf: t.workspace.appendingPathComponent("owner.json"))) as! [String: String])["token"]!
+        }
+        try Data("old".utf8).write(to: transactionRoot.appendingPathComponent("game.dat"))
+        let probed = try ClientUpdateTransaction(destination: transactionRoot, checkCancelled: {})
+        try check(probed.exchangeSupported, "APFS test volume supports atomic exchange")
+        probed.discard()
+        let renamed = try ClientUpdateTransaction(destination: transactionRoot, exchange: false, checkCancelled: {})
+        let renamedWorkspace = renamed.workspace
+        try Data("renamed-new".utf8).write(to: renamed.working.appendingPathComponent("game.dat"))
+        try renamed.commit(checkCancelled: {})
+        try check(try game(transactionRoot) == "renamed-new", "rename commit installs verified client")
+        try check(!fm.fileExists(atPath: renamedWorkspace.path), "rename commit removes old copy")
+        try check(!fm.fileExists(atPath: transactionRoot.appendingPathComponent(".beanfun-update-commit.json").path), "rename commit removes receipt")
+
+        // Crash after the original moved aside, before the new copy moved in.
+        var halfway: ClientUpdateTransaction? = try ClientUpdateTransaction(destination: transactionRoot, exchange: false, checkCancelled: {})
+        let halfwayWorkspace = halfway!.workspace
+        try Data("unverified".utf8).write(to: halfway!.working.appendingPathComponent("game.dat"))
+        try check(rename(transactionRoot.path, halfwayWorkspace.appendingPathComponent("original").path) == 0, "simulate crash between renames")
+        halfway = nil
+        try ClientUpdateTransaction.reclaimAbandoned(destination: transactionRoot)
+        try check(try game(transactionRoot) == "renamed-new", "crash between renames restores original")
+        try check(!fm.fileExists(atPath: halfwayWorkspace.path), "recovery removes workspace after restoring")
+
+        // Crash after both renames, before cleanup.
+        var finished: ClientUpdateTransaction? = try ClientUpdateTransaction(destination: transactionRoot, exchange: false, checkCancelled: {})
+        let finishedWorkspace = finished!.workspace, finishedWorking = finished!.working
+        try Data("committed-by-rename".utf8).write(to: finishedWorking.appendingPathComponent("game.dat"))
+        try token(finished!).write(to: finishedWorking.appendingPathComponent(".beanfun-update-commit.json"), atomically: true, encoding: .utf8)
+        try check(rename(transactionRoot.path, finishedWorkspace.appendingPathComponent("original").path) == 0
+                  && rename(finishedWorking.path, transactionRoot.path) == 0, "simulate crash after both renames")
+        finished = nil
+        try ClientUpdateTransaction.reclaimAbandoned(destination: transactionRoot)
+        try check(try game(transactionRoot) == "committed-by-rename", "crash after renames keeps verified client")
+        try check(!fm.fileExists(atPath: finishedWorkspace.path), "recovery removes old copy after commit")
+
+        // discard() after the original moved aside puts it back.
+        let aside = try ClientUpdateTransaction(destination: transactionRoot, exchange: false, checkCancelled: {})
+        let asideWorkspace = aside.workspace
+        try check(rename(transactionRoot.path, asideWorkspace.appendingPathComponent("original").path) == 0, "simulate failed second rename")
+        aside.discard()
+        try check(try game(transactionRoot) == "committed-by-rename", "discard restores original before deleting workspace")
+        try check(!fm.fileExists(atPath: asideWorkspace.path), "discard removes workspace once original is back")
+
+        // Never delete or overwrite when something else now occupies the original path.
+        var blocked: ClientUpdateTransaction? = try ClientUpdateTransaction(destination: transactionRoot, exchange: false, checkCancelled: {})
+        let blockedWorkspace = blocked!.workspace
+        try check(rename(transactionRoot.path, blockedWorkspace.appendingPathComponent("original").path) == 0, "simulate crash between renames")
+        blocked!.discard(); blocked = nil
+        try check(try game(transactionRoot) == "committed-by-rename", "discard restored original")
+        let occupied = try ClientUpdateTransaction(destination: transactionRoot, exchange: false, checkCancelled: {})
+        let occupiedWorkspace = occupied.workspace
+        try check(rename(transactionRoot.path, occupiedWorkspace.appendingPathComponent("original").path) == 0, "move original aside")
+        try fm.createDirectory(at: transactionRoot, withIntermediateDirectories: false)
+        occupied.discard()
+        try check(fm.fileExists(atPath: occupiedWorkspace.appendingPathComponent("original/game.dat").path), "discard keeps original when its path is occupied")
+        do { try ClientUpdateTransaction.reclaimAbandoned(destination: transactionRoot); throw Failure(message: "reclaim deleted the only original") }
+        catch is NxdlDownloaderError { }
+        try check(fm.fileExists(atPath: occupiedWorkspace.appendingPathComponent("original/game.dat").path), "reclaim keeps original when its path is occupied")
+        try fm.removeItem(at: transactionRoot)
+        try ClientUpdateTransaction.reclaimAbandoned(destination: transactionRoot)
+        try check(try game(transactionRoot) == "committed-by-rename", "reclaim restores original once path is free")
+
         let verifyRoot = root.appendingPathComponent("verify-client")
         try FileManager.default.createDirectory(at: verifyRoot, withIntermediateDirectories: true)
         let remoteHash = String(repeating: "a", count: 32)

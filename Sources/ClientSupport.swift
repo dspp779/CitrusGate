@@ -230,6 +230,12 @@ enum NGMClientSynchronization {
 /// Patchers may commit individual files before reporting failure. Work on a
 /// private copy and exchange directories only after verification. A durable
 /// receipt distinguishes a crash before the exchange from one after it.
+///
+/// APFS exchanges both folders atomically. exFAT, FAT and HFS+ reject that
+/// with ENOTSUP, so there the commit is two renames: the original moves to
+/// `<workspace>/original`, then the verified copy takes its place. Until the
+/// receipt proves the second rename happened, recovery puts the original back
+/// and never deletes a workspace that still holds it.
 final class ClientUpdateTransaction {
     private let fm = FileManager.default
     let destination: URL
@@ -239,8 +245,12 @@ final class ClientUpdateTransaction {
     private var lockDescriptor: Int32 = -1
     private var sourceState: [String: String] = [:]
     private static let receipt = ".beanfun-update-commit.json"
+    private static let originalName = "original"
+    /// Whether the destination volume supports an atomic folder exchange.
+    private(set) var exchangeSupported = true
 
-    init(destination: URL, checkCancelled: () throws -> Void) throws {
+    /// `exchange` is for tests only; nil probes the destination volume.
+    init(destination: URL, exchange: Bool? = nil, checkCancelled: () throws -> Void) throws {
         self.destination = destination.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(destination.lastPathComponent).standardizedFileURL
         workspace = self.destination.deletingLastPathComponent().appendingPathComponent(".\(destination.lastPathComponent).beanfun-update", isDirectory: true)
         working = workspace.appendingPathComponent("client", isDirectory: true)
@@ -265,6 +275,7 @@ final class ClientUpdateTransaction {
         let record = try JSONSerialization.data(withJSONObject: ["destination": self.destination.path, "token": token])
         try record.write(to: owner, options: .atomic)
         do {
+            exchangeSupported = try exchange ?? Self.probeExchange(destination: self.destination, workspace: workspace)
             sourceState = try Self.snapshot(self.destination, checkCancelled: checkCancelled)
             try Self.copyTree(self.destination, to: working, checkCancelled: checkCancelled)
         } catch { discard(); throw error }
@@ -277,7 +288,9 @@ final class ClientUpdateTransaction {
         let root = destination.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(destination.lastPathComponent).standardizedFileURL
         let workspace = root.deletingLastPathComponent().appendingPathComponent(".\(root.lastPathComponent).beanfun-update", isDirectory: true)
         guard FileManager.default.fileExists(atPath: workspace.path) else { return }
-        guard (try root.resourceValues(forKeys: [.isSymbolicLinkKey])).isSymbolicLink != true else {
+        // After a crash between the two commit renames the destination is
+        // missing; recovery below puts the original back.
+        guard try !exists(root) || root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
             throw NxdlDownloaderError.incompleteUpdate("更新資料夾不能透過符號連結。")
         }
         let descriptor = open(workspace.path + ".lock", O_CREAT | O_RDWR | O_NOFOLLOW, mode_t(0o600))
@@ -301,13 +314,14 @@ final class ClientUpdateTransaction {
                   let oldToken = record["token"] else {
                 throw NxdlDownloaderError.incompleteUpdate("更新暫存資料夾無法辨識，已停止以保留檔案：\(workspace.path)")
             }
+            try settleRenameCommit(destination: destination, workspace: workspace, token: oldToken)
             let receipt = destination.appendingPathComponent(Self.receipt)
-            if (try? String(contentsOf: receipt, encoding: .utf8)) == oldToken {
-                // The exchange already committed. Only the private old copy
-                // remains; never swap it back over the verified new install.
-                try fm.removeItem(at: receipt)
-            }
+            let committed = (try? String(contentsOf: receipt, encoding: .utf8)) == oldToken
+            // Remove the old copy before the receipt: the receipt is what marks
+            // a leftover `original` as disposable.
             try fm.removeItem(at: workspace)
+            // The exchange already committed; never restore the old copy.
+            if committed { try fm.removeItem(at: receipt) }
         }
     }
 
@@ -322,9 +336,61 @@ final class ClientUpdateTransaction {
         if let data = try? Data(contentsOf: owner),
            let record = try? JSONSerialization.jsonObject(with: data) as? [String: String],
            record["token"] == token {
-            try? fm.removeItem(at: workspace)
+            // Keep the workspace if the original is inside it and cannot be
+            // put back; the next update check retries the recovery.
+            if (try? Self.settleRenameCommit(destination: destination, workspace: workspace, token: token)) != nil {
+                try? fm.removeItem(at: workspace)
+            }
         }
         releaseLock()
+    }
+
+    private static func exists(_ url: URL) -> Bool {
+        var info = stat()
+        return lstat(url.path, &info) == 0
+    }
+
+    private static func posixError(_ code: Int32, _ message: String) -> NSError {
+        NSError(domain: NSPOSIXErrorDomain, code: Int(code),
+                userInfo: [NSLocalizedDescriptionKey: "\(message)（\(String(cString: strerror(code)))）"])
+    }
+
+    /// Detect volumes that reject RENAME_SWAP before copying the client, and
+    /// refuse a destination that is itself a mount point: neither commit
+    /// method can move a volume root.
+    private static func probeExchange(destination: URL, workspace: URL) throws -> Bool {
+        var target = stat(), parent = stat()
+        guard stat(destination.path, &target) == 0, stat(workspace.path, &parent) == 0 else {
+            throw posixError(errno, "無法讀取遊戲資料夾所在磁碟。")
+        }
+        guard target.st_dev == parent.st_dev else {
+            throw NxdlDownloaderError.incompleteUpdate("遊戲資料夾是獨立磁碟或分割區的根目錄，無法安全切換更新；請將遊戲放在該磁碟中的子資料夾。")
+        }
+        let first = workspace.appendingPathComponent("exchange-probe-a"), second = workspace.appendingPathComponent("exchange-probe-b")
+        let fm = FileManager.default
+        try fm.createDirectory(at: first, withIntermediateDirectories: false)
+        try fm.createDirectory(at: second, withIntermediateDirectories: false)
+        defer { try? fm.removeItem(at: first); try? fm.removeItem(at: second) }
+        if renameatx_np(AT_FDCWD, first.path, AT_FDCWD, second.path, UInt32(RENAME_SWAP)) == 0 { return true }
+        let code = errno
+        guard code == ENOTSUP || code == EINVAL else { throw posixError(code, "無法確認遊戲資料夾所在磁碟是否支援安全切換。") }
+        return false
+    }
+
+    /// Finish recovery of a two-rename commit. Returns when the workspace no
+    /// longer holds the only copy of the original; throws otherwise.
+    private static func settleRenameCommit(destination: URL, workspace: URL, token: String) throws {
+        let original = workspace.appendingPathComponent(originalName)
+        guard exists(original) else { return }
+        // The verified copy carries the receipt; its presence means the
+        // second rename completed and `original` is only the old backup.
+        if (try? String(contentsOf: destination.appendingPathComponent(receipt), encoding: .utf8)) == token { return }
+        guard !exists(destination) else {
+            throw NxdlDownloaderError.incompleteUpdate("原遊戲資料夾暫存在 \(original.path)，但原位置已有其他資料夾，已停止以保留兩者。")
+        }
+        guard rename(original.path, destination.path) == 0 else {
+            throw posixError(errno, "無法放回原遊戲資料夾，它暫存在 \(original.path)，請勿刪除。")
+        }
     }
 
     private static func snapshot(_ root: URL, checkCancelled: () throws -> Void) throws -> [String: String] {
@@ -372,13 +438,28 @@ final class ClientUpdateTransaction {
         }
         try token.write(to: working.appendingPathComponent(Self.receipt), atomically: true, encoding: .utf8)
         try checkCancelled()
-        guard renameatx_np(AT_FDCWD, destination.path, AT_FDCWD, working.path, UInt32(RENAME_SWAP)) == 0 else {
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno), userInfo: [NSLocalizedDescriptionKey: "無法切換已驗證的更新；原遊戲資料夾仍保留。"])
+        if exchangeSupported {
+            guard renameatx_np(AT_FDCWD, destination.path, AT_FDCWD, working.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw Self.posixError(errno, "無法切換已驗證的更新；原遊戲資料夾仍保留。")
+            }
+        } else {
+            let original = workspace.appendingPathComponent(Self.originalName)
+            guard rename(destination.path, original.path) == 0 else {
+                throw Self.posixError(errno, "無法切換已驗證的更新；原遊戲資料夾仍保留。")
+            }
+            guard rename(working.path, destination.path) == 0 else {
+                let code = errno
+                // discard() also retries this if the immediate restore fails.
+                try Self.settleRenameCommit(destination: destination, workspace: workspace, token: token)
+                throw Self.posixError(code, "無法切換已驗證的更新；原遊戲資料夾仍保留。")
+            }
         }
         // After the atomic exchange the update is committed, even if cleanup
         // fails or the app is terminated. The next transaction can finish it.
-        try? fm.removeItem(at: destination.appendingPathComponent(Self.receipt))
-        try? fm.removeItem(at: workspace)
+        // The receipt goes last: it marks a leftover `original` as disposable.
+        if (try? fm.removeItem(at: workspace)) != nil {
+            try? fm.removeItem(at: destination.appendingPathComponent(Self.receipt))
+        }
         releaseLock()
     }
 }

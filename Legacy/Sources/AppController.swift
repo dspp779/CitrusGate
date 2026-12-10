@@ -971,7 +971,7 @@ final class AppController: NSViewController, NSTableViewDataSource, NSTableViewD
         )
         if status == noErr {
             refreshNexonPlugHandlerStatus()
-            statusLabel.stringValue = "已將 NexonPlug 設為由 Beanfun OTP 處理"
+            statusLabel.stringValue = "已將 NexonPlug 設為由 CitrusGate 處理"
         } else {
             showError(BeanfunError.rejected("設定 NexonPlug 處理程式失敗（代碼 \(status)）"))
         }
@@ -1781,7 +1781,7 @@ final class AppController: NSViewController, NSTableViewDataSource, NSTableViewD
             return
         }
         let alert = NSAlert()
-        alert.messageText = "Beanfun OTP Legacy"
+        alert.messageText = "CitrusGate Legacy"
         alert.informativeText = error.localizedDescription
         alert.alertStyle = .warning
         alert.runModal()

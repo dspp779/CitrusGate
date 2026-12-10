@@ -12,6 +12,18 @@ enum CitrusTheme {
             ? NSColor(calibratedWhite: 0.73, alpha: 1)
             : NSColor(calibratedWhite: 0.39, alpha: 1)
     })
+    /// Fill for the one primary action per screen. Dark mode uses a bright
+    /// fill with dark text instead of the light-mode fill dimmed.
+    static let fill = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(calibratedRed: 1, green: 0.56, blue: 0.18, alpha: 1)
+            : NSColor(calibratedRed: 0.77, green: 0.32, blue: 0.06, alpha: 1)
+    })
+    static let onFill = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(calibratedRed: 0.16, green: 0.08, blue: 0.02, alpha: 1)
+            : NSColor.white
+    })
     static let surface = Color(nsColor: .controlBackgroundColor)
     static let hairline = Color.primary.opacity(0.10)
 }
@@ -24,8 +36,8 @@ struct CitrusPrimaryButton: ButtonStyle {
             .padding(.horizontal, 20)
             .frame(minHeight: 42)
             .frame(maxWidth: .infinity)
-            .foregroundStyle(Color.white)
-            .background(enabled ? Color(red: 0.70, green: 0.30, blue: 0.07) : Color.gray)
+            .foregroundStyle(enabled ? CitrusTheme.onFill : Color.white)
+            .background(enabled ? CitrusTheme.fill : Color.gray)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .opacity(configuration.isPressed ? 0.78 : 1)
             .contentShape(RoundedRectangle(cornerRadius: 12))
@@ -73,6 +85,7 @@ struct LaunchReadinessView: View {
             Link("查看安裝說明", destination: URL(string: model.selectedGame?.id == GameDefinition.mapleStoryClassic.id
                 ? "https://github.com/dspp779/CitrusGate/blob/main/docs/macos-player-guide-classic.md"
                 : "https://github.com/dspp779/CitrusGate/blob/main/docs/macos-player-guide.md")!)
+            .foregroundStyle(CitrusTheme.accent)
             Button("重新檢查") { model.refreshLaunchReadiness() }
         }
         .padding(28)

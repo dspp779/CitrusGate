@@ -6,7 +6,7 @@ source_dir="$project_dir/Legacy/Sources"
 resource_dir="$project_dir/Legacy/Resources"
 modern_resources="$project_dir/Resources"
 build_dir="$project_dir/.build/legacy"
-app_dir="$project_dir/dist/Beanfun OTP Legacy.app"
+app_dir="$project_dir/dist/CitrusGate Legacy.app"
 module_cache="$build_dir/module-cache"
 frameworks_dir="$app_dir/Contents/Frameworks"
 

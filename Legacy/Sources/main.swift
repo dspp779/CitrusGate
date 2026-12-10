@@ -27,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "Beanfun OTP Legacy"
+        window.title = "CitrusGate Legacy"
         window.contentViewController = controller
         window.center()
         window.makeKeyAndOrderFront(nil)

@@ -1,6 +1,6 @@
-# Beanfun OTP for macOS
+# CitrusGate for macOS
 
-專為 macOS 設計的非官方 Beanfun 遊戲登入工具。透過 Gama Play 掃描 QR Code，即可安全取得 OTP 並自動啟動遊戲。零外部套件依賴（無需 Python、Node.js 或 Homebrew）。
+專為 macOS 設計的非官方 Beanfun 遊戲登入工具。本專案原名 Beanfun OTP，現已更名為 CitrusGate；App 識別碼不變，既有設定與 NexonPlug 連結會沿用。升級後請刪除舊的「Beanfun OTP.app」，避免兩個同識別碼的 App 並存。透過 Gama Play 掃描 QR Code，即可安全取得 OTP 並自動啟動遊戲。零外部套件依賴（無需 Python、Node.js 或 Homebrew）。
 
 ## 0.9.1 候選版改進
 
@@ -32,14 +32,14 @@
 
 ## 版本對比
 
-| 功能特性 | Beanfun OTP (Modern) | Beanfun OTP Legacy |
+| 功能特性 | CitrusGate (Modern) | CitrusGate Legacy |
 | --- | --- | --- |
 | **系統需求** | macOS 13.0+ (Ventura 以上) | macOS 10.12+ (Sierra 以上) |
 | **硬體架構** | Apple Silicon (M系列) + Intel | 僅 Intel (x86_64) |
 | **UI 框架** | SwiftUI 原生極簡介面 | AppKit 經典介面 + 動態高度貼合 |
 | **特色功能** | 一般/進階模式切換、Wine / Cyder 雙引擎啟動 | 輕量相容舊系統、單一實例自動搶占 |
 | **建置腳本** | `./build.sh` | `./build-legacy.sh` |
-| **輸出 App** | `dist/Beanfun OTP.app` | `dist/Beanfun OTP Legacy.app` |
+| **輸出 App** | `dist/CitrusGate.app` | `dist/CitrusGate Legacy.app` |
 
 ## 主要功能亮點
 
@@ -61,8 +61,8 @@
 cd CitrusGate
 
 ./test.sh          # 執行單元測試
-./build.sh         # 建置 Modern 版 (dist/Beanfun OTP.app)
-./build-legacy.sh  # 建置 Legacy 版 (dist/Beanfun OTP Legacy.app)
+./build.sh         # 建置 Modern 版 (dist/CitrusGate.app)
+./build-legacy.sh  # 建置 Legacy 版 (dist/CitrusGate Legacy.app)
 ```
 
 > **免責聲明**：本專案為非官方社群工具。遊戲服務與登入協定隨時可能變更。敏感登入憑證請勿公開分享。
@@ -76,7 +76,7 @@ cd CitrusGate
 ```sh
 ./build.sh                 # 本機測試用 ad-hoc 簽章
 ./build.sh --release       # Developer ID 簽署、Apple 公證、staple、Gatekeeper 驗證
-./scripts/verify-release.sh "dist/Beanfun OTP.app"
+./scripts/verify-release.sh "dist/CitrusGate.app"
 ./scripts/preview-ui.sh    # 使用合成資料產生原生畫面，無登入請求
 ```
 

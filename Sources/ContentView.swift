@@ -73,7 +73,7 @@ struct ContentView: View {
             }
         }
         .alert(
-            "Beanfun OTP",
+            "CitrusGate",
             isPresented: Binding(
                 get: { model.errorMessage != nil },
                 set: { if !$0 { model.clearError() } }
@@ -117,7 +117,7 @@ struct ContentView: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text("CITRUSGATE").font(.system(size: 12, weight: .bold, design: .rounded)).tracking(2)
-                Text(model.selectedGame?.name ?? "Beanfun OTP")
+                Text(model.selectedGame?.name ?? "遊戲登入")
                     .font(.system(size: 11)).foregroundStyle(CitrusTheme.secondary)
             }
             Spacer()
@@ -150,9 +150,9 @@ struct ContentView: View {
         HStack(spacing: 12) {
             Image(systemName: "key.viewfinder")
                 .font(.system(size: 28, weight: .semibold))
-                .foregroundStyle(.orange)
+                .foregroundStyle(CitrusTheme.accent)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Beanfun OTP")
+                Text("CitrusGate")
                     .font(.title2.bold())
                 Text("\(model.selectedGame?.name ?? "選擇遊戲") · \(model.mode.title)")
                     .font(.caption)
@@ -240,7 +240,7 @@ struct ContentView: View {
             .disabled(model.isBusy)
             if !hasUpdateFailure { ClientUpdateActionsSection(model: model) }
             Button("啟動前檢查") { model.refreshLaunchReadiness(); showReadiness = true }
-                .buttonStyle(.link)
+                .buttonStyle(.link).foregroundStyle(CitrusTheme.accent)
             Divider()
             ExecutablePickerSection(model: model)
         }
@@ -305,7 +305,7 @@ struct ContentView: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(model.isBusy)
             ClientUpdateActionsSection(model: model)
-            Button("啟動前檢查") { model.refreshLaunchReadiness(); showReadiness = true }.buttonStyle(.link)
+            Button("啟動前檢查") { model.refreshLaunchReadiness(); showReadiness = true }.buttonStyle(.link).foregroundStyle(CitrusTheme.accent)
             Divider()
             ExecutablePickerSection(model: model)
         }
@@ -316,7 +316,7 @@ struct ContentView: View {
             VStack(spacing: 16) {
                 Image(systemName: "qrcode.viewfinder")
                     .font(.system(size: 56, weight: .light))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(CitrusTheme.accent)
                 Text("使用 Gama Play 掃碼登入")
                     .font(.title3.bold())
                 if model.isDownloadingGameClient {
@@ -454,7 +454,7 @@ struct ContentView: View {
                                 Image(systemName: model.selectedAccountID == account.id
                                       ? "checkmark.circle.fill" : "circle")
                                     .foregroundStyle(model.selectedAccountID == account.id
-                                                     ? .orange : .secondary)
+                                                     ? CitrusTheme.accent : .secondary)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(account.displayName)
                                         .font(.headline)
@@ -468,7 +468,7 @@ struct ContentView: View {
                             .padding(12)
                             .background(
                                 model.selectedAccountID == account.id
-                                    ? Color.orange.opacity(0.10) : Color.secondary.opacity(0.05)
+                                    ? CitrusTheme.accent.opacity(0.10) : Color.secondary.opacity(0.05)
                             )
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                         }
@@ -594,14 +594,14 @@ struct ContentView: View {
                         VStack(alignment: .trailing, spacing: 3) {
                             if let game = model.selectedGame {
                                 Button("選擇「\(game.name)」主程式…") { model.chooseExecutable() }
-                                    .buttonStyle(.link)
+                                    .buttonStyle(.link).foregroundStyle(CitrusTheme.accent)
                                 Text("·")
                                     .font(.caption2)
                                     .foregroundStyle(CitrusTheme.secondary)
                             }
                             HStack(spacing: 6) {
                                 Button("選擇其他帳號") { model.chooseAnotherAccount() }
-                                    .buttonStyle(.link)
+                                    .buttonStyle(.link).foregroundStyle(CitrusTheme.accent)
                                 Text("·")
                                     .font(.caption2)
                                     .foregroundStyle(CitrusTheme.secondary)
@@ -718,7 +718,7 @@ private struct GGMLaunchSection: View {
                     } else {
                         Text("找不到這個檔。請依下方說明選取 GGMWebStart.exe。")
                             .font(.caption.bold())
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(CitrusTheme.accent)
                     }
                     DisclosureGroup("如何找到 GGMWebStart.exe") {
                         Text(BeanfunWebStartOTP.webStartPathFinderHelp)
@@ -735,7 +735,7 @@ private struct GGMLaunchSection: View {
                         } else {
                             Text("Data 已失效（已兌現或已交給 GGM）。下次請重新用橘子遊戲管理器開啟以取得新票。")
                                 .font(.caption.bold())
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(CitrusTheme.accent)
                         }
                         ScrollView {
                             Text(ticket.uri)
@@ -884,7 +884,7 @@ private struct ExecutablePickerSection: View {
                     }
                     Spacer(minLength: 0)
                     Button(model.hasValidExecutable ? "更換…" : "選擇…") { model.chooseExecutable() }
-                        .buttonStyle(.link)
+                        .buttonStyle(.link).foregroundStyle(CitrusTheme.accent)
                         .disabled(model.isBusy)
                         .accessibilityLabel("選擇 \(game.executableName)")
                 }

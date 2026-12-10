@@ -1059,7 +1059,7 @@ final class AppModel: ObservableObject {
         )
         if status == noErr {
             refreshNexonPlugHandlerStatus()
-            statusMessage = "已將 NexonPlug 設為由 Beanfun OTP 處理"
+            statusMessage = "已將 NexonPlug 設為由 CitrusGate 處理"
         } else {
             errorMessage = "設定 NexonPlug 處理程式失敗（代碼 \(status)）"
         }
@@ -1409,17 +1409,17 @@ final class AppModel: ObservableObject {
         }
         if game.id == GameDefinition.mapleStoryClassic.id {
             refreshNexonPlugHandlerStatus()
-            readinessItems.append(LaunchReadinessItem(title: "網頁登入連結", detail: isNexonPlugHandler ? "已交由 Beanfun OTP 處理" : "請設定由 Beanfun OTP 接收登入連結。", isReady: isNexonPlugHandler))
+            readinessItems.append(LaunchReadinessItem(title: "網頁登入連結", detail: isNexonPlugHandler ? "已交由 CitrusGate 處理" : "請設定由 CitrusGate 接收登入連結。", isReady: isNexonPlugHandler))
         }
     }
 
     func exportDiagnostics() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Beanfun-OTP-diagnostics.txt"
+        panel.nameFieldStringValue = "CitrusGate-diagnostics.txt"
         panel.allowedContentTypes = [.plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development"
-        let report = "Beanfun OTP \(version)\nmacOS \(ProcessInfo.processInfo.operatingSystemVersionString)\nnxdl \(NxdlDownloader.releaseTag) / cmsdl \(GameClientToolConfig.cmsdlMapleStory.releaseTag)\n\n" + DiagnosticRedactor.redact(logText)
+        let report = "CitrusGate \(version)\nmacOS \(ProcessInfo.processInfo.operatingSystemVersionString)\nnxdl \(NxdlDownloader.releaseTag) / cmsdl \(GameClientToolConfig.cmsdlMapleStory.releaseTag)\n\n" + DiagnosticRedactor.redact(logText)
         do { try report.write(to: url, atomically: true, encoding: .utf8); statusMessage = "診斷紀錄已匯出，登入連結與憑證已遮蔽。" }
         catch { present(error) }
     }

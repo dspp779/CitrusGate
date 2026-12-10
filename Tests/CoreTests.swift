@@ -39,6 +39,7 @@ enum CoreTests {
         try testClassicUpdateStatusEnum()
         try testClientUpdateUIHelpers()
         try testNexonPlugHandlerStatus()
+        try testNexonPlugLinkCheck()
         try testWebStartOTPQueryMatchesWPFOrder()
         try testWebStartOTPCacheBusterIsInt32()
         try testWebStartOTPExtractsPPPPPFromPage()
@@ -52,7 +53,7 @@ enum CoreTests {
         try testGGMWebStartPathResolution()
         try testGGMDecryptLaunchData()
         try ReleaseTests.run()
-        print("CoreTests: 48 tests passed")
+        print("CoreTests: 49 tests passed")
     }
 
 
@@ -973,6 +974,39 @@ enum CoreTests {
             ),
             "Legacy same Bundle ID → bound"
         )
+    }
+
+    private static func testNexonPlugLinkCheck() throws {
+        let id = "local.ogom.beanfunotp"
+        let me = URL(fileURLWithPath: "/Applications/CitrusGate.app")
+        let old = URL(fileURLWithPath: "/Applications/Beanfun OTP.app")
+        func eval(_ handlerID: String?, _ handler: URL?, name: String? = nil, selfURL: URL = me,
+                  readOnly: Bool = false, copies: [URL] = []) -> NexonPlugLinkCheck {
+            NexonPlugLinkCheck.evaluate(handlerBundleID: handlerID, handlerURL: handler, handlerName: name,
+                                        selfBundleID: id, selfURL: selfURL, selfOnReadOnlyVolume: readOnly,
+                                        sameIDCopies: copies)
+        }
+        try expect(eval(nil, nil).state == .unregistered, "no handler → unregistered")
+        try expect(eval(id, me, copies: [me]) == NexonPlugLinkCheck(state: .linked, otherCopies: []),
+                   "this copy handles links, self excluded from copies")
+        try expect(eval(id, old, copies: [me, old]).state == .otherCopy(old),
+                   "same bundle ID but old copy → otherCopy (bundle-ID check alone would pass)")
+        try expect(eval("local.ogom.beanfunotp.legacy", URL(fileURLWithPath: "/Applications/CitrusGate Legacy.app"),
+                        name: "CitrusGate Legacy").state == .otherApp(name: "CitrusGate Legacy"),
+                   "Legacy holding the link → otherApp with its name")
+        let linkedWithOld = eval(id, me, copies: [me, old])
+        try expect(linkedWithOld.isLinked && linkedWithOld.otherCopies == [old] && linkedWithOld.needsAttention,
+                   "linked but a duplicate exists → still flagged")
+        try expect(eval(id, me, copies: [me, URL(fileURLWithPath: "/Users/x/.Trash/Beanfun OTP.app")]).otherCopies.isEmpty,
+                   "copies in the Trash are ignored")
+        try expect(eval(id, me, copies: [old, old]).otherCopies == [old], "duplicate copy URLs collapse")
+        let translocated = URL(fileURLWithPath: "/private/var/folders/xy/T/AppTranslocation/ABC/d/CitrusGate.app")
+        try expect(eval(id, translocated, selfURL: translocated).state == .temporaryLocation,
+                   "translocated copy must not be treated as linked")
+        try expect(eval(id, me, readOnly: true).state == .temporaryLocation, "read-only disk image → temporaryLocation")
+        try expect(NexonPlugLinkCopy.fixTitle(eval(id, old)) == "改由這個 CitrusGate 處理", "otherCopy fix label")
+        try expect(NexonPlugLinkCopy.fixTitle(eval(id, me, readOnly: true)) == nil, "no bind button from a temporary location")
+        try expect(NexonPlugLinkCopy.copiesToReveal(eval(id, old, copies: [old])) == [old], "stray handler revealed once")
     }
 
     private static func testWebStartOTPQueryMatchesWPFOrder() throws {

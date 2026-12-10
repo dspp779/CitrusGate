@@ -64,6 +64,10 @@ struct ContentView: View {
         .tint(CitrusTheme.accent)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.screen)
         .onAppear { model.handleInitialAppearance() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // The user may have deleted an old copy or changed the default app in Finder.
+            if model.selectedGame?.authFlow == .webNexonPlug { model.refreshNexonPlugHandlerStatus() }
+        }
         .sheet(isPresented: $showReadiness) {
             VStack(spacing: 0) {
                 LaunchReadinessView(model: model)
@@ -291,14 +295,8 @@ struct ContentView: View {
                 GameArtwork(game: game).frame(height: 132).clipped().clipShape(RoundedRectangle(cornerRadius: 16))
 
             }
-            if !model.isNexonPlugHandler {
-                Button {
-                    model.claimNexonPlugHandler()
-                } label: {
-                    Label("設定登入連結", systemImage: "link.badge.plus")
-                }
-                .buttonStyle(.bordered)
-                .disabled(model.isBusy)
+            if model.nexonPlugLink.needsAttention {
+                NexonPlugLinkCallout(model: model)
             }
             Button { model.openClassicLoginPage() } label: { Label("開啟官網登入", systemImage: "arrow.up.right.square") }
                 .buttonStyle(CitrusPrimaryButton())
@@ -862,6 +860,56 @@ private struct ClientUpdateActionsSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+}
+
+private struct NexonPlugLinkCallout: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        let check = model.nexonPlugLink
+        let isWarning = !check.isLinked
+        let copies = NexonPlugLinkCopy.copiesToReveal(check)
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: isWarning ? "link.badge.plus" : "doc.on.doc")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(isWarning ? CitrusTheme.accent : CitrusTheme.secondary)
+                .frame(width: 22)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(NexonPlugLinkCopy.title(check)).font(.system(size: 13, weight: .semibold))
+                Text(NexonPlugLinkCopy.detail(check))
+                    .font(.system(size: 12))
+                    .foregroundStyle(CitrusTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    if let fix = NexonPlugLinkCopy.fixTitle(check) {
+                        Button(fix) { model.claimNexonPlugHandler() }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    if check.state == .temporaryLocation {
+                        Button("在 Finder 顯示這個 App") { model.revealInFinder([Bundle.main.bundleURL]) }
+                            .buttonStyle(.bordered)
+                    } else if !copies.isEmpty {
+                        Button(copies.count == 1 ? "在 Finder 顯示該副本" : "在 Finder 顯示 \(copies.count) 個副本") {
+                            model.revealInFinder(copies)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                .controlSize(.small)
+                .padding(.top, 2)
+                .disabled(model.isBusy)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(isWarning ? CitrusTheme.accent.opacity(0.10) : CitrusTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(isWarning ? CitrusTheme.accent.opacity(0.35) : CitrusTheme.hairline))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("網頁登入連結：\(NexonPlugLinkCopy.title(check))")
+    }
 }
 
 private struct ExecutablePickerSection: View {

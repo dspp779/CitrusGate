@@ -249,6 +249,14 @@ final class AppModel: ObservableObject {
                 launchUIPhase = .launched
                 launchStatusText = "已啟動新楓之谷"
             }
+        } else if state == "no-env" {
+            previewEnvironmentOverride = true
+            launchEnvironment = LaunchEnvironmentSummary(route: nil)
+        } else if state == "update-available" {
+            previewEnvironmentOverride = true
+            launchEnvironment = LaunchEnvironmentSummary(route: .defaultApplication)
+            classicUpdateStatus = .updateAvailable
+            clientUpdateDetail = "可套用補丁更新至最新版本，約需下載 312 MB。"
         } else if state == "readiness" {
             readinessItems = [LaunchReadinessItem(title: "遊戲主程式", detail: "請選擇 MapleStory.exe。", isReady: false),
                               LaunchReadinessItem(title: "啟動環境", detail: "請安裝 Cyder，或設定 .exe 的預設開啟程式。", isReady: false)]
@@ -417,7 +425,7 @@ final class AppModel: ObservableObject {
                         Self.qrLifetime - Int(Date().timeIntervalSince(qr.createdAt))
                     )
                     if qrSecondsRemaining == 0 {
-                        throw BeanfunError.expired("QR code 已過期，請重新產生")
+                        markQRExpired(); return
                     }
                     let result = try await client.pollQRLogin()
                     switch result {
@@ -439,7 +447,7 @@ final class AppModel: ObservableObject {
                         }
                         return
                     case .expired:
-                        throw BeanfunError.expired("QR code 已過期，請重新產生")
+                        markQRExpired(); return
                     case .waiting:
                         break
                     }
@@ -453,6 +461,15 @@ final class AppModel: ObservableObject {
                 present(error)
             }
         }
+    }
+
+    /// An expired code is an expected outcome, not an error: keep the code on
+    /// screen (the scan view greys it out) and offer to regenerate in place.
+    private func markQRExpired() {
+        qrSecondsRemaining = 0
+        isBusy = false
+        statusMessage = "QR Code 已到期，請重新產生。"
+        appendLog("QR code 已過期。")
     }
 
     func retrieveOTP() {

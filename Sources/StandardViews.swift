@@ -227,7 +227,6 @@ struct GameShelfView: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.defaultAction)
-            .modifier(GameShortcut(model: model, game: featured))
             .onHover { hovered = $0 ? featured.id : nil }
             .accessibilityLabel("繼續\(featured.name)，\(authLabel(featured))")
             .padding(.top, 16)
@@ -249,7 +248,6 @@ struct GameShelfView: View {
                         .modifier(ShelfCardChrome(isHovered: hovered == game.id, radius: 14))
                     }
                     .buttonStyle(.plain)
-                    .modifier(GameShortcut(model: model, game: game))
                     .onHover { hovered = $0 ? game.id : nil }
                     .accessibilityLabel("\(game.name)，\(authLabel(game))")
                 }
@@ -270,6 +268,18 @@ struct GameShelfView: View {
         .padding(.horizontal, StandardLayout.gutter)
         .padding(.bottom, 20)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hovered)
+        .background {
+            // A button keeps only one shortcut, and the featured card already
+            // owns Return, so ⌘1–⌘9 live on invisible buttons instead.
+            ZStack {
+                ForEach(Array(model.games.prefix(9).enumerated()), id: \.offset) { index, game in
+                    Button("") { model.selectGame(game, autoPickExecutable: false) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+                }
+            }
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
     }
 
     private func authLabel(_ game: GameDefinition) -> String {
@@ -290,19 +300,6 @@ private struct ShelfCardChrome: ViewModifier {
             .shadow(color: .black.opacity(isHovered ? 0.18 : 0.05), radius: isHovered ? 10 : 2, y: isHovered ? 6 : 1)
             .offset(y: isHovered ? -3 : 0)
             .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-    }
-}
-
-private struct GameShortcut: ViewModifier {
-    let model: AppModel
-    let game: GameDefinition
-
-    func body(content: Content) -> some View {
-        if let index = model.games.firstIndex(where: { $0.id == game.id }), index < 9 {
-            content.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
-        } else {
-            content
-        }
     }
 }
 
@@ -365,7 +362,8 @@ struct LaunchPadView: View {
                 .padding(.top, 16)
                 .padding(.bottom, 8)
             }
-            PrimaryDock(status: model.statusMessage, busy: model.isBusy) {
+            // Progress text only while something is running; readiness rows carry the rest.
+            PrimaryDock(status: model.isBusy || model.isDownloadingGameClient ? model.statusMessage : nil, busy: true) {
                 if isClassic {
                     Button { model.openClassicLoginPage() } label: {
                         Label("開啟官網登入", systemImage: "arrow.up.right.square")
@@ -437,12 +435,11 @@ struct LaunchPadView: View {
         case .none:
             return ReadinessRow(state: .pending, title: "用戶端版本", detail: "尚未檢查",
                                 trailing: ("檢查更新", { model.checkClientUpdate() }))
-        case .upToDate:
-            return ReadinessRow(state: .ok, title: "用戶端版本", detail: detail.isEmpty ? "已是最新版本" : detail,
-                                trailing: ("檢查更新", { model.checkClientUpdate() }))
-        case .completed:
-            return ReadinessRow(state: .ok, title: "用戶端版本", detail: detail.isEmpty ? "本次更新已完成" : detail,
-                                trailing: ("檢查更新", { model.checkClientUpdate() }))
+        case .upToDate, .completed:
+            let repair = ClientUpdateUI.forceUpdateButtonTitle(gameID: game?.id ?? "")
+            return ReadinessRow(state: .ok, title: "用戶端版本",
+                                detail: detail.isEmpty ? (model.classicUpdateStatus == .completed ? "本次更新已完成" : "已是最新版本") : detail,
+                                trailing: controlsDisabled ? nil : (repair, { model.forceUpdateClient() }))
         case .updateAvailable:
             return ReadinessRow(state: .warn, title: "發現可用更新", detail: detail, actions: AnyView(
                 Button("開始更新") { startUpdate() }
@@ -656,6 +653,7 @@ struct ScanView: View {
 struct AccountPickerView: View {
     @ObservedObject var model: AppModel
     @State private var showMore = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isMapleStory: Bool { model.selectedGame?.id == GameDefinition.mapleStory.id }
 
@@ -682,11 +680,18 @@ struct AccountPickerView: View {
 
             if !model.launchStatusText.isEmpty {
                 launchToast.padding(.top, 12)
+            } else if model.isBusy || model.statusMessage.hasSuffix("已複製") {
+                Label(model.statusMessage, systemImage: model.isBusy ? "hourglass" : "lock.shield")
+                    .font(.system(size: 11.5)).foregroundStyle(CitrusTheme.secondary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 12)
             }
             dock.padding(.top, 14)
         }
         .padding(.horizontal, StandardLayout.gutter)
         .padding(.bottom, StandardLayout.gutter)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.launchStatusText)
     }
 
     private func accountRow(_ account: GameAccount) -> some View {
@@ -769,6 +774,10 @@ struct AccountPickerView: View {
                     Text("在遊戲登入畫面貼上：").font(.system(size: 12)).foregroundStyle(CitrusTheme.secondary)
                     Button("複製帳號") { model.copyAccountID() }
                     Button("複製 OTP") { model.copyOTP() }
+                    if model.statusMessage.hasSuffix("已複製") {
+                        Label(model.statusMessage, systemImage: "checkmark")
+                            .font(.system(size: 11.5)).foregroundStyle(CitrusTheme.ok)
+                    }
                 }
                 .controlSize(.small)
             }
@@ -807,7 +816,7 @@ struct AccountPickerView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(DockSegmentStyle())
-            .disabled(model.areLaunchButtonsDisabled)
+            .disabled(model.isBusy)
             .accessibilityLabel("其他啟動方式")
             .popover(isPresented: $showMore, arrowEdge: .top) { moreMenu }
         }
@@ -819,19 +828,31 @@ struct AccountPickerView: View {
 
     private var moreMenu: some View {
         VStack(alignment: .leading, spacing: 2) {
-            MenuRow(title: "以 Cyder 開啟", systemImage: "app.badge") {
-                showMore = false; model.launchSelectedAccountViaCyder()
+            Group {
+                MenuRow(title: "以 Cyder 開啟", systemImage: "app.badge") {
+                    showMore = false; model.launchSelectedAccountViaCyder()
+                }
+                MenuRow(title: "以系統預設程式開啟", systemImage: "arrow.up.forward.app") {
+                    showMore = false; model.launchSelectedAccountViaOpen()
+                }
             }
-            MenuRow(title: "以系統預設程式開啟", systemImage: "arrow.up.forward.app") {
-                showMore = false; model.launchSelectedAccountViaOpen()
-            }
+            .disabled(model.areLaunchButtonsDisabled || model.selectedAccount == nil)
             if isMapleStory {
                 MenuRow(title: "透過橘子遊戲管理器", systemImage: "gamecontroller") {
                     showMore = false; model.launchSelectedAccountViaGGMScheme()
                 }
+                .disabled(model.areLaunchButtonsDisabled || model.selectedAccount == nil)
             }
+            Divider().padding(.vertical, 4)
+            MenuRow(title: "複製帳號", systemImage: "person.text.rectangle") {
+                showMore = false; model.copyAccountID()
+            }
+            .disabled(model.selectedAccount == nil)
+            MenuRow(title: "複製 OTP", systemImage: "doc.on.doc") {
+                showMore = false; model.copyOTP()
+            }
+            .disabled(model.otp == nil)
         }
-        .disabled(model.areLaunchButtonsDisabled || model.selectedAccount == nil)
         .padding(6)
         .frame(width: 230)
     }
@@ -849,6 +870,7 @@ private struct MenuRow: View {
     let systemImage: String
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         Button(action: action) {
@@ -856,8 +878,8 @@ private struct MenuRow: View {
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10).padding(.vertical, 6)
-                .foregroundStyle(hovering ? CitrusTheme.onFill : Color.primary)
-                .background(RoundedRectangle(cornerRadius: 6).fill(hovering ? CitrusTheme.fill : Color.clear))
+                .foregroundStyle(!enabled ? CitrusTheme.secondary : hovering ? CitrusTheme.onFill : Color.primary)
+                .background(RoundedRectangle(cornerRadius: 6).fill(hovering && enabled ? CitrusTheme.fill : Color.clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

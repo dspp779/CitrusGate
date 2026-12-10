@@ -6,6 +6,7 @@ struct ContentView: View {
     @State private var showDebug = false
     @State private var hoveredGameID: String?
     @State private var showReadiness = false
+    @State private var titlebarInset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -19,6 +20,11 @@ struct ContentView: View {
                     standardTopBar
                 }
                 .frame(height: 660)
+                // The window sizes to content plus the hidden titlebar's inset.
+                // Shrink the container by that inset and let the 660-pt screen
+                // overflow upward, so the window stays 660 and every screen
+                // draws under the traffic lights (StandardLayout.titlebar).
+                .frame(height: 660 - titlebarInset, alignment: .bottom)
 
             } else {
                 VStack(spacing: 0) {
@@ -42,15 +48,19 @@ struct ContentView: View {
             FixedWindowConfigurator(
                 mode: model.mode,
                 screen: model.screen,
-                extendContentUnderTitlebar: model.mode == .standard
+                extendContentUnderTitlebar: model.mode == .standard,
+                onTitlebarInset: { inset in
+                    if abs(inset - titlebarInset) > 0.5 { titlebarInset = inset }
+                }
             )
         )
         .tint(CitrusTheme.accent)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.screen)
         .onAppear { model.handleInitialAppearance() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            // The user may have deleted an old copy or changed the default app in Finder.
-            if model.selectedGame?.authFlow == .webNexonPlug { model.refreshNexonPlugHandlerStatus() }
+            // The user may have installed Cyder, deleted an old copy or changed
+            // the default app in Finder while the window was in the background.
+            if model.selectedGame != nil, !model.isBusy { model.refreshLaunchReadiness() }
         }
         .sheet(isPresented: $showReadiness) {
             VStack(spacing: 0) {
@@ -125,15 +135,15 @@ struct ContentView: View {
                 Button("匯出診斷紀錄…") { model.exportDiagnostics() }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .frame(width: 28, height: 24)
-                    .background(.regularMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(CitrusTheme.hairline))
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .tint(Color.primary)
             .fixedSize()
+            .frame(width: 32, height: 24)
+            // The borderless menu drops backgrounds drawn inside its label.
+            .background(.regularMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(CitrusTheme.hairline).allowsHitTesting(false))
             .accessibilityLabel("更多選項")
             .disabled(model.isBusy)
         }
@@ -309,7 +319,7 @@ struct ContentView: View {
                     .font(.headline)
                 HStack {
                     Image(systemName: "timer")
-                    Text("QR 剩餘時間：約 \(model.qrSecondsRemaining) 秒")
+                    Text(model.qrSecondsRemaining > 0 ? "QR 剩餘時間：約 \(model.qrSecondsRemaining) 秒" : "QR Code 已到期，請重新產生")
                         .monospacedDigit()
                 }
                 .foregroundStyle(model.qrSecondsRemaining <= 10 ? .red : .secondary)
@@ -836,6 +846,9 @@ struct GameArtwork: View {
                     LinearGradient(colors: [Color(red: 0.93, green: 0.94, blue: 0.89), Color(red: 0.82, green: 0.87, blue: 0.76)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 } else if game.id == "elsword" {
                     LinearGradient(colors: [Color(red: 0.12, green: 0.16, blue: 0.23), Color(red: 0.24, green: 0.15, blue: 0.13)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                } else if game.id == GameDefinition.mapleStoryClassic.id {
+                    // Paper tone; the logo's white backdrop is multiplied into it below.
+                    LinearGradient(colors: [Color(red: 0.97, green: 0.95, blue: 0.90), Color(red: 0.92, green: 0.88, blue: 0.80)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 } else { Color.white }
                 if let url = Bundle.main.url(forResource: game.imageName, withExtension: nil, subdirectory: "GameImages"),
                    let image = NSImage(contentsOf: url) {
@@ -843,7 +856,9 @@ struct GameArtwork: View {
                         Image(nsImage: image).resizable().scaledToFit()
                             .frame(width: min(geometry.size.width * 0.78, game.id == "elsword" ? 112 : 169))
                     } else if game.id == GameDefinition.mapleStoryClassic.id {
-                        Image(nsImage: image).resizable().scaledToFit().padding(8)
+                        Image(nsImage: image).resizable().scaledToFit()
+                            .frame(width: min(geometry.size.width * 0.78, 190))
+                            .blendMode(.multiply)
                     } else {
                         Image(nsImage: image).resizable().scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height).clipped()
@@ -872,6 +887,7 @@ private struct FixedWindowConfigurator: NSViewRepresentable {
     let mode: AppMode
     let screen: AppScreen
     var extendContentUnderTitlebar: Bool = false
+    var onTitlebarInset: (CGFloat) -> Void = { _ in }
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
@@ -896,6 +912,8 @@ private struct FixedWindowConfigurator: NSViewRepresentable {
                 window.titleVisibility = .visible
             }
             window.backgroundColor = NSColor.windowBackgroundColor
+            onTitlebarInset(extendContentUnderTitlebar
+                ? max(0, window.frame.height - window.contentLayoutRect.height) : 0)
 
             let targetWidth: CGFloat = mode == .standard ? 480 : 760
             let targetHeight: CGFloat

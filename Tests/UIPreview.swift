@@ -14,10 +14,10 @@ struct UIPreview {
         let defaults = PreviewDefaults(suiteName: "CitrusGate.UIPreview.\(UUID())")!
         for dark in [false, true] {
             app.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            for state in ["games", "games-returning", "welcome", "ready", "launched", "no-env", "update-available", "qr", "expired", "accounts", "classic", "update", "minor", "readiness", "classic-copy", "classic-other", "classic-dupe", "update-error", "verifying", "cancelling", "advanced"] {
+            for state in ["games", "games-returning", "welcome", "ready", "launched", "no-env", "update-available", "classic-launched", "accounts-many", "qr", "expired", "accounts", "classic", "update", "minor", "readiness", "classic-copy", "classic-other", "classic-dupe", "update-error", "verifying", "cancelling", "advanced"] {
                 let model = AppModel(defaults: defaults)
                 model.configurePreview(state)
-                if ["update-error", "ready", "launched", "update-available"].contains(state) {
+                if ["update-error", "ready", "launched", "update-available", "classic-launched"].contains(state) {
                     let fixture = output.appendingPathComponent("fixture-game/MapleStory.exe")
                     try FileManager.default.createDirectory(at: fixture.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try Data("UI fixture".utf8).write(to: fixture)

@@ -32,7 +32,9 @@ struct StepRail: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("第 \(current) 步，共 \(steps.count) 步：\(steps[min(current, steps.count) - 1])")
+        .accessibilityLabel(current > steps.count
+            ? "\(steps.count) 個步驟皆已完成"
+            : "第 \(current) 步，共 \(steps.count) 步：\(steps[current - 1])")
     }
 
     private func step(_ number: Int, _ title: String) -> some View {
@@ -258,7 +260,7 @@ struct GameShelfView: View {
             HStack(spacing: 6) {
                 Spacer()
                 KeyCap("⌘1"); Text("–"); KeyCap("⌘4"); Text("快速選擇 ·")
-                KeyCap("⏎"); Text("繼續上次的遊戲")
+                KeyCap("⏎"); Text(model.lastGame == nil ? "開始\(featured.name)" : "繼續上次的遊戲")
                 Spacer()
             }
             .font(.system(size: 11.5))
@@ -327,6 +329,10 @@ private struct TrailingIconLabelStyle: LabelStyle {
 struct LaunchPadView: View {
     @ObservedObject var model: AppModel
     @Binding var showReadiness: Bool
+    /// The status line as the screen opened; a different message later is an
+    /// outcome (cancelled, link fixed, paths repaired) worth showing.
+    @State private var openingStatus: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var game: GameDefinition? { model.selectedGame }
     private var isClassic: Bool { game?.authFlow == .webNexonPlug }
@@ -349,7 +355,8 @@ struct LaunchPadView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    StepRail(steps: isClassic ? ["官網登入", "啟動遊戲"] : ["掃碼登入", "選擇帳號", "啟動遊戲"], current: 1)
+                    StepRail(steps: isClassic ? ["官網登入", "啟動遊戲"] : ["掃碼登入", "選擇帳號", "啟動遊戲"],
+                             current: isClassic && model.launchUIPhase == .launched ? 3 : 1)
                     SectionLabel(
                         title: "啟動前檢查",
                         trailing: attentionCount == 0 ? "全部就緒" : "\(attentionCount) 項需要處理",
@@ -362,8 +369,13 @@ struct LaunchPadView: View {
                 .padding(.top, 16)
                 .padding(.bottom, 8)
             }
-            // Progress text only while something is running; readiness rows carry the rest.
-            PrimaryDock(status: model.isBusy || model.isDownloadingGameClient ? model.statusMessage : nil, busy: true) {
+            if isClassic && !model.launchStatusText.isEmpty {
+                LaunchToast(text: model.launchStatusText, launched: model.launchUIPhase == .launched)
+                    .padding(.horizontal, StandardLayout.gutter)
+                    .padding(.top, 10)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+            PrimaryDock(status: showsStatus ? model.statusMessage : nil, busy: model.isBusy || model.isDownloadingGameClient) {
                 if isClassic {
                     Button { model.openClassicLoginPage() } label: {
                         Label("開啟官網登入", systemImage: "arrow.up.right.square")
@@ -382,6 +394,14 @@ struct LaunchPadView: View {
             }
             .padding(.top, 10)
         }
+        .onAppear { openingStatus = model.statusMessage }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.launchStatusText)
+    }
+
+    private var showsStatus: Bool {
+        if model.isBusy || model.isDownloadingGameClient { return true }
+        if isClassic && !model.launchStatusText.isEmpty { return false }
+        return openingStatus != nil && model.statusMessage != openingStatus
     }
 
     private var rows: [ReadinessRow] {
@@ -459,11 +479,8 @@ struct LaunchPadView: View {
     private var linkRow: ReadinessRow {
         let check = model.nexonPlugLink
         let copies = NexonPlugLinkCopy.copiesToReveal(check)
-        if check.isLinked {
-            return ReadinessRow(
-                state: .ok, title: "網頁登入連結",
-                detail: copies.isEmpty ? "已交由這個 CitrusGate 處理" : "已交由這個 CitrusGate 處理；另有 \(copies.count) 個副本可能搶走連結",
-                trailing: copies.isEmpty ? nil : ("在 Finder 顯示", { model.revealInFinder(copies) }))
+        if !check.needsAttention {
+            return ReadinessRow(state: .ok, title: "網頁登入連結", detail: "已交由這個 CitrusGate 處理")
         }
         return ReadinessRow(
             state: .warn,
@@ -541,13 +558,27 @@ struct ScanView: View {
     @ObservedObject var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var remaining: Int { max(0, model.qrSecondsRemaining) }
-    private var expired: Bool { model.qrImage != nil && remaining == 0 }
-    private var urgent: Bool { remaining <= 10 }
-    private var fraction: CGFloat { CGFloat(remaining) / CGFloat(AppModel.qrLifetime) }
-
     var body: some View {
-        VStack(spacing: 0) {
+        // Tick every second from the code's own expiry time; the login poll
+        // only updates qrSecondsRemaining every 2+ seconds.
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            content(remaining: remaining(at: context.date))
+        }
+    }
+
+    private func remaining(at date: Date) -> Int {
+        guard model.qrImage != nil else { return AppModel.qrLifetime }
+        guard let expiry = model.qrExpiresAt, model.qrSecondsRemaining > 0 else {
+            return max(0, model.qrSecondsRemaining)
+        }
+        return max(0, min(AppModel.qrLifetime, Int(expiry.timeIntervalSince(date).rounded(.up))))
+    }
+
+    private func content(remaining: Int) -> some View {
+        let expired = model.qrImage != nil && remaining == 0
+        let urgent = remaining <= 10
+        let fraction = CGFloat(remaining) / CGFloat(AppModel.qrLifetime)
+        return VStack(spacing: 0) {
             StepRail(steps: ["掃碼登入", "選擇帳號", "啟動遊戲"], current: 1)
                 .padding(.horizontal, StandardLayout.gutter)
                 .padding(.top, StandardLayout.titlebar + 6)
@@ -568,13 +599,15 @@ struct ScanView: View {
                     .stroke(urgent ? Color.red : CitrusTheme.accent, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                     .opacity(expired ? 0 : 1)
                     .animation(reduceMotion ? nil : .linear(duration: 1), value: remaining)
-                code.frame(width: 256, height: 256)
+                code(expired: expired).frame(width: 256, height: 256)
             }
             .frame(width: 276, height: 276)
             .padding(.top, 18)
 
             Group {
-                if expired {
+                if model.qrImage == nil {
+                    Text("正在產生…").foregroundStyle(CitrusTheme.secondary)
+                } else if expired {
                     Text("請重新產生後再掃描").foregroundStyle(Color.red)
                 } else {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -606,7 +639,7 @@ struct ScanView: View {
         }
     }
 
-    @ViewBuilder private var code: some View {
+    @ViewBuilder private func code(expired: Bool) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white)
             if let image = model.qrImage {
@@ -653,6 +686,7 @@ struct ScanView: View {
 struct AccountPickerView: View {
     @ObservedObject var model: AppModel
     @State private var showMore = false
+    @State private var openingStatus: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isMapleStory: Bool { model.selectedGame?.id == GameDefinition.mapleStory.id }
@@ -680,7 +714,7 @@ struct AccountPickerView: View {
 
             if !model.launchStatusText.isEmpty {
                 launchToast.padding(.top, 12)
-            } else if model.isBusy || model.statusMessage.hasSuffix("已複製") {
+            } else if model.isBusy || (openingStatus != nil && model.statusMessage != openingStatus) {
                 Label(model.statusMessage, systemImage: model.isBusy ? "hourglass" : "lock.shield")
                     .font(.system(size: 11.5)).foregroundStyle(CitrusTheme.secondary)
                     .lineLimit(2)
@@ -692,6 +726,7 @@ struct AccountPickerView: View {
         .padding(.horizontal, StandardLayout.gutter)
         .padding(.bottom, StandardLayout.gutter)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.launchStatusText)
+        .onAppear { openingStatus = model.statusMessage }
     }
 
     private func accountRow(_ account: GameAccount) -> some View {
@@ -884,5 +919,29 @@ private struct MenuRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+    }
+}
+
+struct LaunchToast: View {
+    let text: String
+    let launched: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: launched ? "checkmark.circle.fill" : "hourglass")
+                .foregroundStyle(launched ? CitrusTheme.ok : CitrusTheme.secondary)
+            Text(text).font(.system(size: 12.5, weight: .semibold))
+            if launched {
+                Text("遊戲視窗出現後即可關閉 CitrusGate")
+                    .font(.system(size: 12)).foregroundStyle(CitrusTheme.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.85)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background((launched ? CitrusTheme.ok : CitrusTheme.secondary).opacity(0.13))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }

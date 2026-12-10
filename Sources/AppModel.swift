@@ -61,6 +61,9 @@ final class AppModel: ObservableObject {
     /// Beanfun QR codes stay valid for this many seconds after creation.
     static let qrLifetime = 60
     @Published var qrSecondsRemaining = AppModel.qrLifetime
+    /// When the code on screen stops working; the scan view counts down from
+    /// this every second, independent of the 2-second login poll.
+    @Published private(set) var qrExpiresAt: Date?
     /// The game picked most recently, remembered across launches for the shelf.
     @Published private(set) var lastGameID: String?
     @Published private(set) var launchEnvironment = LaunchEnvironmentSummary(route: nil)
@@ -249,6 +252,17 @@ final class AppModel: ObservableObject {
                 launchUIPhase = .launched
                 launchStatusText = "已啟動新楓之谷"
             }
+        } else if state == "classic-launched" {
+            previewEnvironmentOverride = true
+            launchEnvironment = LaunchEnvironmentSummary(route: .cyder)
+            classicUpdateStatus = .upToDate
+            launchUIPhase = .launched
+            launchStatusText = "已開啟新楓之谷：經典版"
+        } else if state == "accounts-many" {
+            screen = .accounts
+            accounts = (1...7).map { GameAccount(id: "preview-\($0)", sn: "fixture-\($0)", displayName: "冒險帳號 \($0)") }
+            selectedAccountID = accounts[2].id
+            statusMessage = "登入完成，請選擇帳號。"
         } else if state == "no-env" {
             previewEnvironmentOverride = true
             launchEnvironment = LaunchEnvironmentSummary(route: nil)
@@ -403,6 +417,8 @@ final class AppModel: ObservableObject {
         ggmTicketState = .none
         launchedAccountID = nil
         qrImage = nil
+        qrExpiresAt = nil
+        qrSecondsRemaining = Self.qrLifetime
         logText = ""
         isBusy = true
         statusMessage = "正在建立 Beanfun 登入階段…"
@@ -414,6 +430,7 @@ final class AppModel: ObservableObject {
                 let qr = try await client.createQRSession()
                 try Task.checkCancellation()
                 qrImage = qr.image
+                qrExpiresAt = qr.createdAt.addingTimeInterval(TimeInterval(Self.qrLifetime))
                 screen = .qr
                 isBusy = false
                 statusMessage = "請使用 Gama Play 掃描 QR code"
@@ -1636,6 +1653,8 @@ final class AppModel: ObservableObject {
                 self.isBusy = false
                 if process.terminationStatus == 0 {
                     self.statusMessage = "已開啟新楓之谷：經典版"
+                    self.markLaunchSucceeded()
+                    self.launchStatusText = "已開啟新楓之谷：經典版"
                     self.appendLog("執行 open -n：classic executable=\(path) launcher=\(launcherLabel) args=\(passargTokens.joined(separator: " "))")
                     if self.quitAfterSuccessfulClassicLaunch {
                         NSApp.terminate(nil)
@@ -1774,6 +1793,7 @@ final class AppModel: ObservableObject {
         ggmTicketState = .none
         launchedAccountID = nil
         qrImage = nil
+        qrExpiresAt = nil
         qrSecondsRemaining = Self.qrLifetime
         isBusy = false
         resetLaunchUI()

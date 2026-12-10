@@ -44,6 +44,38 @@ struct CitrusPrimaryButton: ButtonStyle {
     }
 }
 
+/// Replacement for `.borderedProminent`: the system style always draws a white
+/// label on the tint, which is unreadable on the light dark-mode accent.
+/// Uses fill/onFill instead and follows the surrounding `controlSize`.
+struct CitrusProminentButton: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.controlSize) private var controlSize
+
+    func makeBody(configuration: Configuration) -> some View {
+        let metrics: (font: CGFloat, height: CGFloat, padding: CGFloat, radius: CGFloat) = {
+            switch controlSize {
+            case .mini, .small: return (11, 22, 9, 6)
+            case .large: return (14, 34, 16, 9)
+            default: return (13, 26, 12, 7)
+            }
+        }()
+        return configuration.label
+            .font(.system(size: metrics.font, weight: .semibold))
+            .lineLimit(1)
+            .padding(.horizontal, metrics.padding)
+            .frame(minHeight: metrics.height)
+            .foregroundStyle(enabled ? CitrusTheme.onFill : Color.secondary)
+            .background(enabled ? CitrusTheme.fill : Color.primary.opacity(0.10))
+            .clipShape(RoundedRectangle(cornerRadius: metrics.radius, style: .continuous))
+            .opacity(configuration.isPressed ? 0.78 : 1)
+            .contentShape(RoundedRectangle(cornerRadius: metrics.radius, style: .continuous))
+    }
+}
+
+extension ButtonStyle where Self == CitrusProminentButton {
+    static var citrusProminent: CitrusProminentButton { CitrusProminentButton() }
+}
+
 struct CitrusSectionHeading: View {
     let title: String
 

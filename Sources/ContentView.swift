@@ -338,7 +338,7 @@ struct ContentView: View {
                         Label("產生登入 QR Code", systemImage: "qrcode")
                             .frame(minWidth: 180)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.citrusProminent)
                     .controlSize(.large)
                     .disabled(model.isBusy)
                 }
@@ -482,7 +482,7 @@ struct ContentView: View {
                         Label("取得 OTP", systemImage: "key.fill")
                             .frame(minWidth: 130)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.citrusProminent)
                     .controlSize(.large)
                     .disabled(model.selectedAccount == nil || model.isBusy)
                 }
@@ -518,7 +518,7 @@ struct ContentView: View {
                         Button { model.copyOTP() } label: {
                             Label("複製 OTP", systemImage: "doc.on.doc")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.citrusProminent)
                         Button { model.retrieveOTP() } label: {
                             Label("立即更新", systemImage: "arrow.clockwise")
                         }
@@ -638,7 +638,7 @@ struct ContentView: View {
                         Button { model.launchGame() } label: {
                             Label("啟動\(model.selectedGame?.name ?? "遊戲")", systemImage: "play.fill")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.citrusProminent)
                         .disabled(model.executablePath.isEmpty || model.isBusy)
                     }
                 }
@@ -765,7 +765,7 @@ private struct GGMLaunchSection: View {
                         } label: {
                             Label("開啟 gamaniagames://", systemImage: "link.circle.fill")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.citrusProminent)
                         .disabled(model.areLaunchButtonsDisabled || model.selectedAccount == nil)
 
                         Button {
@@ -845,10 +845,10 @@ private struct ClientUpdateActionsSection: View {
                         if game.id == GameDefinition.mapleStoryClassic.id { model.updateClassicClient() }
                         else { model.updateMapleStoryClient() }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.citrusProminent)
                 }
                 if case .maintenanceOrError = status {
-                    Button("重新檢查") { model.checkClientUpdate() }.buttonStyle(.borderedProminent)
+                    Button("重新檢查") { model.checkClientUpdate() }.buttonStyle(.citrusProminent)
                 }
                 if ClientUpdateUI.showsForceUpdateButton(status) {
                     Button(ClientUpdateUI.forceUpdateButtonTitle(gameID: game.id)) { model.forceUpdateClient() }
@@ -884,7 +884,7 @@ private struct NexonPlugLinkCallout: View {
                 HStack(spacing: 8) {
                     if let fix = NexonPlugLinkCopy.fixTitle(check) {
                         Button(fix) { model.claimNexonPlugHandler() }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.citrusProminent)
                     }
                     if check.state == .temporaryLocation {
                         Button("在 Finder 顯示這個 App") { model.revealInFinder([Bundle.main.bundleURL]) }

@@ -1423,19 +1423,28 @@ final class NxdlDownloader {
                     case let .failure(error):
                         if self.currentEpoch != epoch { transaction.discard(); completion(.failure(NxdlDownloaderError.cancelled)); return }
                         guard operation == .patch else { finish(result); return }
+                        var patchError = error
                         if config == .nxdlClassic, let failure = error as? NxdlDownloaderError,
                            case let .processFailed(_, detail) = failure, detail.contains("unknown patch opcode") {
                             do {
                                 onUpdate(.message("工具遇到未支援的差分指令，正在以相容解碼完成已校驗的補丁…"))
                                 try self.completeClassicCompatibility(transaction: transaction, checkCancelled: check)
                                 finish(.success(()))
-                            } catch { finish(.failure(error)) }
-                            return
+                                return
+                            } catch {
+                                // An opcode the compatibility decoder does not
+                                // know either must not end the update: fall
+                                // through to the authenticated full repair.
+                                if self.currentEpoch != epoch {
+                                    transaction.discard(); completion(.failure(NxdlDownloaderError.cancelled)); return
+                                }
+                                patchError = error
+                            }
                         }
                         // Missing routes and damaged old input can be recovered
                         // by the tools' authenticated full-file download. Keep
                         // it inside the private copy as well.
-                        onUpdate(.message("差分更新未完成，改用完整檔案修復；原安裝仍保留。\(error.localizedDescription)"))
+                        onUpdate(.message("差分更新未完成，改用完整檔案修復；原安裝仍保留。\(patchError.localizedDescription)"))
                         do {
                             try prepareFullRepair()
                             self.runDownload(config: config, binary: binary, destination: transaction.working,

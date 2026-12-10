@@ -67,6 +67,8 @@ enum NGMDeltaCompatibility {
         defer { input.closeFile(); delta.closeFile() }
         let sourceSize = input.seekToEndOfFile()
         input.seek(toFileOffset: 0)
+        let patchSize = delta.seekToEndOfFile()
+        delta.seek(toFileOffset: 0)
         let fm = FileManager.default
         if fm.fileExists(atPath: output.path) { try fm.removeItem(at: output) }
         guard fm.createFile(atPath: output.path, contents: nil) else { throw ClientCheckError.invalidJSON }
@@ -97,10 +99,14 @@ enum NGMDeltaCompatibility {
         while true {
             try checkCancelled()
             let byte = try delta.read(upToCount: 1) ?? Data()
-            guard let opcode = byte.first, opcode != 0 else { break }
+            // Official NGM streams end at EOF. 0x00 is a real copy (u8 offset,
+            // u8 count); only a lone trailing 0x00 is read as a terminator.
+            guard let opcode = byte.first, !(opcode == 0 && delta.offsetInFile == patchSize) else { break }
             let widths: (Int, Int)?
             switch opcode {
+            case 0x00: widths = (1, 1)
             case 0x04: widths = (1, 2)
+            case 0x08: widths = (1, 4)
             case 0x10: widths = (2, 1)
             case 0x14: widths = (2, 2)
             case 0x18: widths = (2, 4)

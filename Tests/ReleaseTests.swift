@@ -199,6 +199,15 @@ enum ReleaseTests {
         try Data([0x18, 2, 0, 4, 0, 0, 0, 0x40, 1, 0x21, 0]).write(to: deltaFile)
         try NGMDeltaCompatibility.apply(source: deltaSource, patch: deltaFile, output: deltaOutput, expectedSize: 5, checkCancelled: {})
         try check(try Data(contentsOf: deltaOutput) == Data("CDEF!".utf8), "NGM 0x18 reads u16 offset and u32 count")
+        try Data([0x08, 1, 3, 0, 0, 0, 0x40, 1, 0x21, 0]).write(to: deltaFile)
+        try NGMDeltaCompatibility.apply(source: deltaSource, patch: deltaFile, output: deltaOutput, expectedSize: 4, checkCancelled: {})
+        try check(try Data(contentsOf: deltaOutput) == Data("BCD!".utf8), "NGM 0x08 reads u8 offset and u32 count")
+        try Data([0x00, 6, 2, 0x08, 0, 2, 0, 0, 0]).write(to: deltaFile)
+        try NGMDeltaCompatibility.apply(source: deltaSource, patch: deltaFile, output: deltaOutput, expectedSize: 4, checkCancelled: {})
+        try check(try Data(contentsOf: deltaOutput) == Data("GHAB".utf8), "NGM 0x00 mid-stream is a u8/u8 copy, not a terminator")
+        try Data([0x0C, 0, 0]).write(to: deltaFile)
+        do { try NGMDeltaCompatibility.apply(source: deltaSource, patch: deltaFile, output: deltaOutput, expectedSize: 1, checkCancelled: {}); throw Failure(message: "unknown NGM opcode accepted") }
+        catch is NxdlDownloaderError { }
         try Data([0x18, 7, 0, 4, 0, 0, 0, 0]).write(to: deltaFile)
         do { try NGMDeltaCompatibility.apply(source: deltaSource, patch: deltaFile, output: deltaOutput, expectedSize: 4, checkCancelled: {}); throw Failure(message: "out-of-range NGM copy accepted") }
         catch is NxdlDownloaderError { }

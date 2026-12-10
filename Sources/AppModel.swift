@@ -101,6 +101,7 @@ final class AppModel: ObservableObject {
     @Published var showClassicDownloadProgress = false
     @Published private(set) var classicUpdateStatus: ClassicUpdateStatus = .none
     @Published private(set) var isNexonPlugHandler = false
+    @Published private(set) var nexonPlugLink = NexonPlugLinkCheck.linkedPlaceholder
 
     @Published private(set) var clientUpdateDetail = ""
     @Published private(set) var readinessItems: [LaunchReadinessItem] = []
@@ -181,10 +182,12 @@ final class AppModel: ObservableObject {
     }
 
     #if UI_PREVIEW
+    private var previewLinkOverride = false
+
     func configurePreview(_ state: String) {
         didStartManifestRefresh = true
         if state == "games" { return }
-        selectGame(state == "classic" ? .mapleStoryClassic : .mapleStory, autoPickExecutable: false)
+        selectGame(state.hasPrefix("classic") ? .mapleStoryClassic : .mapleStory, autoPickExecutable: false)
         statusMessage = "準備登入"
         if state == "qr" || state == "expired" {
             screen = .qr
@@ -214,6 +217,15 @@ final class AppModel: ObservableObject {
         } else if state == "update-error" {
             classicUpdateStatus = .maintenanceOrError("更新尚未完成")
             clientUpdateDetail = "無法連線至更新伺服器，請稍後再試。已保留既有遊戲檔案。"
+        } else if state == "classic-copy" || state == "classic-other" || state == "classic-dupe" {
+            previewLinkOverride = true
+            let old = URL(fileURLWithPath: "/Applications/Beanfun OTP.app")
+            nexonPlugLink = state == "classic-copy"
+                ? NexonPlugLinkCheck(state: .otherCopy(old), otherCopies: [old])
+                : state == "classic-other"
+                    ? NexonPlugLinkCheck(state: .otherApp(name: "CitrusGate Legacy"), otherCopies: [])
+                    : NexonPlugLinkCheck(state: .linked, otherCopies: [old])
+            isNexonPlugHandler = nexonPlugLink.isLinked
         } else if state == "readiness" {
             readinessItems = [LaunchReadinessItem(title: "遊戲主程式", detail: "請選擇 MapleStory.exe。", isReady: false),
                               LaunchReadinessItem(title: "啟動環境", detail: "請安裝 Cyder，或設定 .exe 的預設開啟程式。", isReady: false)]
@@ -1053,25 +1065,53 @@ final class AppModel: ObservableObject {
     }
 
     func claimNexonPlugHandler() {
-        let status = LSSetDefaultHandlerForURLScheme(
-            Self.nexonPlugScheme as NSString,
-            Self.beanfunOTPBundleID as NSString
-        )
-        if status == noErr {
-            refreshNexonPlugHandlerStatus()
-            statusMessage = "已將 NexonPlug 設為由 Beanfun OTP 處理"
-        } else {
-            errorMessage = "設定 NexonPlug 處理程式失敗（代碼 \(status)）"
+        // Bind by app location, not just bundle ID, so an old "Beanfun OTP.app"
+        // or a second download with the same ID cannot keep the link.
+        NSWorkspace.shared.setDefaultApplication(
+            at: Bundle.main.bundleURL,
+            toOpenURLsWithScheme: Self.nexonPlugScheme
+        ) { [weak self] error in
+            Task { @MainActor in
+                guard let self else { return }
+                if let error {
+                    self.errorMessage = "設定登入連結失敗：\(error.localizedDescription)"
+                    return
+                }
+                self.refreshNexonPlugHandlerStatus()
+                self.refreshLaunchReadiness()
+                self.statusMessage = self.nexonPlugLink.isLinked
+                    ? "已將 NexonPlug 設為由這個 CitrusGate 處理"
+                    : "已送出設定，但 macOS 仍指向其他 App，請查看登入連結提示"
+            }
         }
     }
 
     func refreshNexonPlugHandlerStatus() {
-        let current = LSCopyDefaultHandlerForURLScheme(Self.nexonPlugScheme as CFString)?
-            .takeRetainedValue() as String?
-        isNexonPlugHandler = NexonPlugHandlerStatus.isBound(
-            currentHandlerBundleID: current,
-            selfBundleID: Self.beanfunOTPBundleID
+        #if UI_PREVIEW
+        if previewLinkOverride { return }
+        #endif
+        let probe = URL(string: "\(Self.nexonPlugScheme)://check")!
+        let handlerURL = NSWorkspace.shared.urlForApplication(toOpen: probe)
+        let handlerBundle = handlerURL.flatMap { Bundle(url: $0) }
+        let handlerName = handlerURL.map { FileManager.default.displayName(atPath: $0.path) }
+            .map { $0.hasSuffix(".app") ? String($0.dropLast(4)) : $0 }
+        let selfURL = Bundle.main.bundleURL
+        let readOnly = (try? selfURL.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly ?? false
+        nexonPlugLink = NexonPlugLinkCheck.evaluate(
+            handlerBundleID: handlerBundle?.bundleIdentifier,
+            handlerURL: handlerURL,
+            handlerName: handlerName,
+            selfBundleID: Self.beanfunOTPBundleID,
+            selfURL: selfURL,
+            selfOnReadOnlyVolume: readOnly,
+            sameIDCopies: NSWorkspace.shared.urlsForApplications(withBundleIdentifier: Self.beanfunOTPBundleID)
         )
+        isNexonPlugHandler = nexonPlugLink.isLinked
+    }
+
+    func revealInFinder(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        NSWorkspace.shared.activateFileViewerSelecting(urls)
     }
 
     func downloadClassicClient() {
@@ -1409,17 +1449,17 @@ final class AppModel: ObservableObject {
         }
         if game.id == GameDefinition.mapleStoryClassic.id {
             refreshNexonPlugHandlerStatus()
-            readinessItems.append(LaunchReadinessItem(title: "網頁登入連結", detail: isNexonPlugHandler ? "已交由 Beanfun OTP 處理" : "請設定由 Beanfun OTP 接收登入連結。", isReady: isNexonPlugHandler))
+            readinessItems.append(LaunchReadinessItem(title: "網頁登入連結", detail: NexonPlugLinkCopy.readinessDetail(nexonPlugLink), isReady: nexonPlugLink.isLinked))
         }
     }
 
     func exportDiagnostics() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Beanfun-OTP-diagnostics.txt"
+        panel.nameFieldStringValue = "CitrusGate-diagnostics.txt"
         panel.allowedContentTypes = [.plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development"
-        let report = "Beanfun OTP \(version)\nmacOS \(ProcessInfo.processInfo.operatingSystemVersionString)\nnxdl \(NxdlDownloader.releaseTag) / cmsdl \(GameClientToolConfig.cmsdlMapleStory.releaseTag)\n\n" + DiagnosticRedactor.redact(logText)
+        let report = "CitrusGate \(version)\nmacOS \(ProcessInfo.processInfo.operatingSystemVersionString)\nnxdl \(NxdlDownloader.releaseTag) / cmsdl \(GameClientToolConfig.cmsdlMapleStory.releaseTag)\n\n" + DiagnosticRedactor.redact(logText)
         do { try report.write(to: url, atomically: true, encoding: .utf8); statusMessage = "診斷紀錄已匯出，登入連結與憑證已遮蔽。" }
         catch { present(error) }
     }

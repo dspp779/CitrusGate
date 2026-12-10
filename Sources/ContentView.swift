@@ -64,6 +64,10 @@ struct ContentView: View {
         .tint(CitrusTheme.accent)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.screen)
         .onAppear { model.handleInitialAppearance() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // The user may have deleted an old copy or changed the default app in Finder.
+            if model.selectedGame?.authFlow == .webNexonPlug { model.refreshNexonPlugHandlerStatus() }
+        }
         .sheet(isPresented: $showReadiness) {
             VStack(spacing: 0) {
                 LaunchReadinessView(model: model)
@@ -73,7 +77,7 @@ struct ContentView: View {
             }
         }
         .alert(
-            "Beanfun OTP",
+            "CitrusGate",
             isPresented: Binding(
                 get: { model.errorMessage != nil },
                 set: { if !$0 { model.clearError() } }
@@ -117,7 +121,7 @@ struct ContentView: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text("CITRUSGATE").font(.system(size: 12, weight: .bold, design: .rounded)).tracking(2)
-                Text(model.selectedGame?.name ?? "Beanfun OTP")
+                Text(model.selectedGame?.name ?? "遊戲登入")
                     .font(.system(size: 11)).foregroundStyle(CitrusTheme.secondary)
             }
             Spacer()
@@ -150,9 +154,9 @@ struct ContentView: View {
         HStack(spacing: 12) {
             Image(systemName: "key.viewfinder")
                 .font(.system(size: 28, weight: .semibold))
-                .foregroundStyle(.orange)
+                .foregroundStyle(CitrusTheme.accent)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Beanfun OTP")
+                Text("CitrusGate")
                     .font(.title2.bold())
                 Text("\(model.selectedGame?.name ?? "選擇遊戲") · \(model.mode.title)")
                     .font(.caption)
@@ -240,7 +244,7 @@ struct ContentView: View {
             .disabled(model.isBusy)
             if !hasUpdateFailure { ClientUpdateActionsSection(model: model) }
             Button("啟動前檢查") { model.refreshLaunchReadiness(); showReadiness = true }
-                .buttonStyle(.link)
+                .buttonStyle(.link).foregroundStyle(CitrusTheme.accent)
             Divider()
             ExecutablePickerSection(model: model)
         }
@@ -291,21 +295,15 @@ struct ContentView: View {
                 GameArtwork(game: game).frame(height: 132).clipped().clipShape(RoundedRectangle(cornerRadius: 16))
 
             }
-            if !model.isNexonPlugHandler {
-                Button {
-                    model.claimNexonPlugHandler()
-                } label: {
-                    Label("設定登入連結", systemImage: "link.badge.plus")
-                }
-                .buttonStyle(.bordered)
-                .disabled(model.isBusy)
+            if model.nexonPlugLink.needsAttention {
+                NexonPlugLinkCallout(model: model)
             }
             Button { model.openClassicLoginPage() } label: { Label("開啟官網登入", systemImage: "arrow.up.right.square") }
                 .buttonStyle(CitrusPrimaryButton())
                 .keyboardShortcut(.defaultAction)
                 .disabled(model.isBusy)
             ClientUpdateActionsSection(model: model)
-            Button("啟動前檢查") { model.refreshLaunchReadiness(); showReadiness = true }.buttonStyle(.link)
+            Button("啟動前檢查") { model.refreshLaunchReadiness(); showReadiness = true }.buttonStyle(.link).foregroundStyle(CitrusTheme.accent)
             Divider()
             ExecutablePickerSection(model: model)
         }
@@ -316,7 +314,7 @@ struct ContentView: View {
             VStack(spacing: 16) {
                 Image(systemName: "qrcode.viewfinder")
                     .font(.system(size: 56, weight: .light))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(CitrusTheme.accent)
                 Text("使用 Gama Play 掃碼登入")
                     .font(.title3.bold())
                 if model.isDownloadingGameClient {
@@ -340,7 +338,7 @@ struct ContentView: View {
                         Label("產生登入 QR Code", systemImage: "qrcode")
                             .frame(minWidth: 180)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.citrusProminent)
                     .controlSize(.large)
                     .disabled(model.isBusy)
                 }
@@ -454,7 +452,7 @@ struct ContentView: View {
                                 Image(systemName: model.selectedAccountID == account.id
                                       ? "checkmark.circle.fill" : "circle")
                                     .foregroundStyle(model.selectedAccountID == account.id
-                                                     ? .orange : .secondary)
+                                                     ? CitrusTheme.accent : .secondary)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(account.displayName)
                                         .font(.headline)
@@ -468,7 +466,7 @@ struct ContentView: View {
                             .padding(12)
                             .background(
                                 model.selectedAccountID == account.id
-                                    ? Color.orange.opacity(0.10) : Color.secondary.opacity(0.05)
+                                    ? CitrusTheme.accent.opacity(0.10) : Color.secondary.opacity(0.05)
                             )
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                         }
@@ -484,7 +482,7 @@ struct ContentView: View {
                         Label("取得 OTP", systemImage: "key.fill")
                             .frame(minWidth: 130)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.citrusProminent)
                     .controlSize(.large)
                     .disabled(model.selectedAccount == nil || model.isBusy)
                 }
@@ -520,7 +518,7 @@ struct ContentView: View {
                         Button { model.copyOTP() } label: {
                             Label("複製 OTP", systemImage: "doc.on.doc")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.citrusProminent)
                         Button { model.retrieveOTP() } label: {
                             Label("立即更新", systemImage: "arrow.clockwise")
                         }
@@ -594,14 +592,14 @@ struct ContentView: View {
                         VStack(alignment: .trailing, spacing: 3) {
                             if let game = model.selectedGame {
                                 Button("選擇「\(game.name)」主程式…") { model.chooseExecutable() }
-                                    .buttonStyle(.link)
+                                    .buttonStyle(.link).foregroundStyle(CitrusTheme.accent)
                                 Text("·")
                                     .font(.caption2)
                                     .foregroundStyle(CitrusTheme.secondary)
                             }
                             HStack(spacing: 6) {
                                 Button("選擇其他帳號") { model.chooseAnotherAccount() }
-                                    .buttonStyle(.link)
+                                    .buttonStyle(.link).foregroundStyle(CitrusTheme.accent)
                                 Text("·")
                                     .font(.caption2)
                                     .foregroundStyle(CitrusTheme.secondary)
@@ -640,7 +638,7 @@ struct ContentView: View {
                         Button { model.launchGame() } label: {
                             Label("啟動\(model.selectedGame?.name ?? "遊戲")", systemImage: "play.fill")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.citrusProminent)
                         .disabled(model.executablePath.isEmpty || model.isBusy)
                     }
                 }
@@ -718,7 +716,7 @@ private struct GGMLaunchSection: View {
                     } else {
                         Text("找不到這個檔。請依下方說明選取 GGMWebStart.exe。")
                             .font(.caption.bold())
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(CitrusTheme.accent)
                     }
                     DisclosureGroup("如何找到 GGMWebStart.exe") {
                         Text(BeanfunWebStartOTP.webStartPathFinderHelp)
@@ -735,7 +733,7 @@ private struct GGMLaunchSection: View {
                         } else {
                             Text("Data 已失效（已兌現或已交給 GGM）。下次請重新用橘子遊戲管理器開啟以取得新票。")
                                 .font(.caption.bold())
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(CitrusTheme.accent)
                         }
                         ScrollView {
                             Text(ticket.uri)
@@ -767,7 +765,7 @@ private struct GGMLaunchSection: View {
                         } label: {
                             Label("開啟 gamaniagames://", systemImage: "link.circle.fill")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.citrusProminent)
                         .disabled(model.areLaunchButtonsDisabled || model.selectedAccount == nil)
 
                         Button {
@@ -847,10 +845,10 @@ private struct ClientUpdateActionsSection: View {
                         if game.id == GameDefinition.mapleStoryClassic.id { model.updateClassicClient() }
                         else { model.updateMapleStoryClient() }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.citrusProminent)
                 }
                 if case .maintenanceOrError = status {
-                    Button("重新檢查") { model.checkClientUpdate() }.buttonStyle(.borderedProminent)
+                    Button("重新檢查") { model.checkClientUpdate() }.buttonStyle(.citrusProminent)
                 }
                 if ClientUpdateUI.showsForceUpdateButton(status) {
                     Button(ClientUpdateUI.forceUpdateButtonTitle(gameID: game.id)) { model.forceUpdateClient() }
@@ -862,6 +860,56 @@ private struct ClientUpdateActionsSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+}
+
+private struct NexonPlugLinkCallout: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        let check = model.nexonPlugLink
+        let isWarning = !check.isLinked
+        let copies = NexonPlugLinkCopy.copiesToReveal(check)
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: isWarning ? "link.badge.plus" : "doc.on.doc")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(isWarning ? CitrusTheme.accent : CitrusTheme.secondary)
+                .frame(width: 22)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(NexonPlugLinkCopy.title(check)).font(.system(size: 13, weight: .semibold))
+                Text(NexonPlugLinkCopy.detail(check))
+                    .font(.system(size: 12))
+                    .foregroundStyle(CitrusTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    if let fix = NexonPlugLinkCopy.fixTitle(check) {
+                        Button(fix) { model.claimNexonPlugHandler() }
+                            .buttonStyle(.citrusProminent)
+                    }
+                    if check.state == .temporaryLocation {
+                        Button("在 Finder 顯示這個 App") { model.revealInFinder([Bundle.main.bundleURL]) }
+                            .buttonStyle(.bordered)
+                    } else if !copies.isEmpty {
+                        Button(copies.count == 1 ? "在 Finder 顯示該副本" : "在 Finder 顯示 \(copies.count) 個副本") {
+                            model.revealInFinder(copies)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                .controlSize(.small)
+                .padding(.top, 2)
+                .disabled(model.isBusy)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(isWarning ? CitrusTheme.accent.opacity(0.10) : CitrusTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(isWarning ? CitrusTheme.accent.opacity(0.35) : CitrusTheme.hairline))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("網頁登入連結：\(NexonPlugLinkCopy.title(check))")
+    }
 }
 
 private struct ExecutablePickerSection: View {
@@ -884,7 +932,7 @@ private struct ExecutablePickerSection: View {
                     }
                     Spacer(minLength: 0)
                     Button(model.hasValidExecutable ? "更換…" : "選擇…") { model.chooseExecutable() }
-                        .buttonStyle(.link)
+                        .buttonStyle(.link).foregroundStyle(CitrusTheme.accent)
                         .disabled(model.isBusy)
                         .accessibilityLabel("選擇 \(game.executableName)")
                 }

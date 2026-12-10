@@ -17,7 +17,7 @@ enum LegacyUIPreview {
         for dark in [false, true] {
             let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)!
             app.appearance = appearance
-            for state in ["games", "qr", "expired", "accounts", "otp", "classic"] {
+            for state in ["games", "qr", "expired", "accounts", "otp", "classic", "classic-copy", "classic-other"] {
                 let controller = AppController()
                 _ = controller.view
                 controller.configurePreview(state, qrImage: qrImage)
@@ -50,7 +50,7 @@ enum LegacyUIPreview {
             assert(!progress.previewCancelEnabled)
             try snapshot(progress.window!, output: output, name: "legacy-cancelling-\(dark ? "dark" : "light")")
         }
-        print("PASS: Legacy progress resets stale percent/ETA and locks cancellation and restores controls; 18 native snapshots")
+        print("PASS: Legacy progress resets stale percent/ETA and locks cancellation and restores controls; 22 native snapshots")
     }
 
     private static func snapshot(_ window: NSWindow, output: URL, name: String) throws {

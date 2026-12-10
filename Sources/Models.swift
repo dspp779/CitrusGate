@@ -505,4 +505,3 @@ enum BeanfunError: LocalizedError {
         }
     }
 }
-

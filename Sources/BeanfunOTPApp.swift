@@ -82,7 +82,7 @@ struct BeanfunOTPApp: App {
     @StateObject private var model = AppModel()
 
     var body: some Scene {
-        Window("Beanfun OTP", id: "main") {
+        Window("CitrusGate", id: "main") {
             ContentView(model: model)
                 .onAppear {
                     appDelegate.onOpenURLs = { [appDelegate] urls in
@@ -102,13 +102,13 @@ struct BeanfunOTPApp: App {
             CommandGroup(replacing: .sidebar) { }
             CommandGroup(replacing: .toolbar) { }
             CommandGroup(after: .appInfo) {
-                Button("關閉並結束 Beanfun OTP") {
+                Button("關閉並結束 CitrusGate") {
                     NSApp.terminate(nil)
                 }
                 .keyboardShortcut("w", modifiers: .command)
             }
             CommandGroup(replacing: .appTermination) {
-                Button("結束 Beanfun OTP") {
+                Button("結束 CitrusGate") {
                     NSApp.terminate(nil)
                 }
                 .keyboardShortcut("q", modifiers: .command)

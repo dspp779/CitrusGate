@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -euo pipefail
 project_dir="${0:A:h:h}"
-app_dir="${1:-$project_dir/dist/Beanfun OTP.app}"
+app_dir="${1:-$project_dir/dist/CitrusGate.app}"
 mode="${2:---release}"
 [[ -d "$app_dir/Contents" ]] || { print -u2 "App bundle not found: $app_dir"; exit 1; }
 plutil -lint "$app_dir/Contents/Info.plist"

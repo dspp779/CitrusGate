@@ -6,7 +6,7 @@ source_dir="$project_dir/Legacy/Sources"
 resource_dir="$project_dir/Legacy/Resources"
 modern_resources="$project_dir/Resources"
 build_dir="$project_dir/.build/legacy"
-app_dir="$project_dir/dist/Beanfun OTP Legacy.app"
+app_dir="$project_dir/dist/CitrusGate Legacy.app"
 module_cache="$build_dir/module-cache"
 frameworks_dir="$app_dir/Contents/Frameworks"
 
@@ -53,6 +53,7 @@ sources=("$source_dir"/*.swift \
   "$project_dir/Sources/NxdlDownloader.swift" \
   "$project_dir/Sources/GameClientDiskGate.swift" \
   "$project_dir/Sources/ClientSupport.swift" \
+  "$project_dir/Sources/NexonPlugLink.swift" \
     "$project_dir/Sources/GGMDataParam.swift" \
   "$project_dir/Sources/GGMManifest.swift" \
   "$project_dir/Sources/GGMManifestStore.swift" \

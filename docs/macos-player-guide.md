@@ -13,7 +13,7 @@
 
 | 項目 | 用途 |
 | --- | --- |
-| Beanfun OTP（本專案 Modern 版，macOS 13+） | QR 登入取得 OTP，並啟動遊戲 |
+| CitrusGate（本專案 Modern 版，macOS 13+） | QR 登入取得 OTP，並啟動遊戲 |
 | 美版 [MapleStory Launcher](https://www.nexon.com/maplestory/) | 跑新楓之谷的官方 OEM Wine（CrossOver 25／Wine 10）與 bottle |
 | [Cyder 新楓之谷分支](https://github.com/dspp779/CyderBits/releases/tag/v0.7.0-maplestory)（可選） | 不想裝北美 Nexon Launcher 時，可用此分支版 Cyder 跑**新楓之谷**（oem25；**不能**開經典版） |
 | [台灣官方新楓之谷主程式](https://maplestory.beanfun.com/download) | 下載 `MapleStory.exe`（手動下載可略過橘子遊戲管理器；App 內亦可一鍵下載，見下方） |
@@ -65,7 +65,7 @@ Cyder 下載（經典版／正式版）：<https://github.com/dspp779/CyderBits/
 
 新楓之谷需要相容層。可選：
 
-- **A. 北美 MapleStory Launcher**（內建 CrossOver 25／Wine 10）→ Beanfun OTP 用「以 MapleStory Launcher 開啟」
+- **A. 北美 MapleStory Launcher**（內建 CrossOver 25／Wine 10）→ CitrusGate 用「以 MapleStory Launcher 開啟」
 - **B. [Cyder 新楓之谷分支](https://github.com/dspp779/CyderBits/releases/tag/v0.7.0-maplestory)**（`v0.7.0-maplestory`）→ 把 `MapleStory.exe`「打開方式」設成該 Cyder，再用「以 Cyder 開啟」
 
 **請勿**用 [Cyder 正式版](https://github.com/dspp779/CyderBits/releases/latest) 跑新楓之谷（尚未含官方修補移植）。經典版不要用北美 Launcher，也不要用 `v0.7.0-maplestory`（同為 oem25，缺 `EventWriteEx`）。
@@ -92,7 +92,7 @@ ls "/Applications/MapleStory Launcher.app/Contents/SharedSupport/maplestoryna/Ma
 
 1. 下載：[CyderBits `v0.7.0-maplestory`](https://github.com/dspp779/CyderBits/releases/tag/v0.7.0-maplestory)
 2. 安裝後，在 Finder 對 `MapleStory.exe` 設「打開方式」為該 **Cyder**。
-3. 在 Beanfun OTP 選「以 Cyder 開啟」。
+3. 在 CitrusGate 選「以 Cyder 開啟」。
 
 經典版請改用 [Cyder 正式版](https://github.com/dspp779/CyderBits/releases/latest)；**不要**用本分支（oem25，缺 `EventWriteEx`）。見[經典版教學](macos-player-guide-classic.md)。
 
@@ -137,7 +137,7 @@ wine --bottle maplestory \
   （對應 macOS：`~/Documents/ggm`）
 - 過程中若提示安裝 **.NET Desktop Runtime / .NET Framework 6**，請接受並完成安裝。
 - 安裝完成後，管理器主程式通常是 `GGMWebStart.exe`。
-- Beanfun OTP 會在啟動時檢查同 repo 的 GGM manifest 更新，成功後快取到本機；GitHub 暫時不可用時，會回退到本機快取或 app 內建值，不影響原生 OTP 流程。
+- CitrusGate 會在啟動時檢查同 repo 的 GGM manifest 更新，成功後快取到本機；GitHub 暫時不可用時，會回退到本機快取或 app 內建值，不影響原生 OTP 流程。
 
 之後若要再開管理器：
 
@@ -161,7 +161,7 @@ wine --bottle maplestory \
 
 ## 步驟 3：取得並確認新楓之谷主程式
 
-1. **方式 A（App 內下載，建議）** — 在 Beanfun OTP 選「新楓之谷」，按「下載新楓之谷客戶端」，選擇目的地資料夾（建議 `~/Documents/gamania Games/MapleStory`）。App 會先檢查磁碟空間，再透過 [cmsdl](https://github.com/HikariCalyx/cmsdl) 下載並自動設定 `MapleStory.exe` 路徑。整合細節見 [`docs/cmsdl-maplestory-download.md`](cmsdl-maplestory-download.md)。
+1. **方式 A（App 內下載，建議）** — 在 CitrusGate 選「新楓之谷」，按「下載新楓之谷客戶端」，選擇目的地資料夾（建議 `~/Documents/gamania Games/MapleStory`）。App 會先檢查磁碟空間，再透過 [cmsdl](https://github.com/HikariCalyx/cmsdl) 下載並自動設定 `MapleStory.exe` 路徑。整合細節見 [`docs/cmsdl-maplestory-download.md`](cmsdl-maplestory-download.md)。
 2. **方式 B（手動）** — 使用[官方主程式下載](https://maplestory.beanfun.com/download)，解壓／安裝到好找的資料夾（例如 `~/Documents/gamania Games/MapleStory`）。
 3. 若改用橘子遊戲管理器安裝：登入 Beanfun／選擇**新楓之谷**，把遊戲目錄設到文件底下（詳見上方可收合的步驟 2）。
 4. 確認存在：
@@ -176,11 +176,11 @@ ls "$HOME/Documents/gamania Games/MapleStory/MapleStory.exe"
 
 ---
 
-## 步驟 4：用 Beanfun OTP 啟動新楓之谷（建議）
+## 步驟 4：用 CitrusGate 啟動新楓之谷（建議）
 
 新楓之谷不能只雙擊 `MapleStory.exe`；必須附上 Beanfun 的帳號 ID 與 OTP。
 
-1. 建置或取得 **Beanfun OTP.app**（Modern，macOS 13+；見專案 `README.md`／Release）。
+1. 建置或取得 **CitrusGate.app**（Modern，macOS 13+；見專案 `README.md`／Release）。
 2. 若系統提示「無法驗證開發者」，到「系統設定 → 隱私權與安全性」允許開啟，或對 App 按右鍵 → 打開。（公證過的 Developer ID 建置通常可直接開。）
 3. 開啟 App（預設為**一般模式**）：
 
@@ -243,7 +243,7 @@ wine --bottle maplestory \
 
 - `--workdir` 必須是 `MapleStory.exe` 所在目錄。
 - `ACCOUNT_ID` 必須與該次 OTP 綁定的帳號一致。
-- OTP 用過即失效；失敗時重新向 Beanfun／Beanfun OTP 取得一組再試。
+- OTP 用過即失效；失敗時重新向 Beanfun／CitrusGate 取得一組再試。
 
 ### 5.2 Cyder／`open`（需新楓之谷分支）
 
@@ -263,7 +263,7 @@ open -n '/path/to/MapleStory.exe' --args \
 | 現象 | 可能原因 | 怎麼辦 |
 | --- | --- | --- |
 | 找不到遊戲或管理器 | 裝進 bottle 的 Program Files | 重裝並改裝到 `Documents`；或用 Finder 搜尋 `MapleStory.exe`／`GGMWebStart.exe` |
-| 錯誤 5 | 沒帶有效 OTP | 用 Beanfun OTP 或手動指令帶上新 OTP |
+| 錯誤 5 | 沒帶有效 OTP | 用 CitrusGate 或手動指令帶上新 OTP |
 | 「未登錄的帳號」 | 傳了顯示名稱／錯的 ID，或 ID 與 OTP 不符 | 改用該帳號的 `T9...` ServiceAccountID |
 | Traditional Chinese／code-page 錯誤 | locale 不是繁中 | 確認 `LANG`／`LC_ALL`／`LC_CTYPE` 皆為 `zh_TW.UTF-8` 後再啟動 |
 | `wine: command not found` | 未設定 `PATH`／未裝 Launcher | 重新執行步驟 2 的 `export`，或確認 Launcher 已安裝 |

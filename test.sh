@@ -11,6 +11,7 @@ mkdir -p "$build_dir" "$module_cache"
 "$swift_bin" -swift-version 5 -sdk "$sdk" -module-cache-path "$module_cache" \
     -target arm64-apple-macosx13.0 -parse-as-library \
     "$project_dir/Sources/Models.swift" \
+    "$project_dir/Sources/NexonPlugLink.swift" \
     "$project_dir/Sources/DESCipher.swift" \
     "$project_dir/Sources/NexonPlugURLParser.swift" \
     "$project_dir/Sources/MapleStoryWineLauncher.swift" \

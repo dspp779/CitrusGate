@@ -53,6 +53,7 @@ sources=("$source_dir"/*.swift \
   "$project_dir/Sources/NxdlDownloader.swift" \
   "$project_dir/Sources/GameClientDiskGate.swift" \
   "$project_dir/Sources/ClientSupport.swift" \
+  "$project_dir/Sources/NexonPlugLink.swift" \
     "$project_dir/Sources/GGMDataParam.swift" \
   "$project_dir/Sources/GGMManifest.swift" \
   "$project_dir/Sources/GGMManifestStore.swift" \

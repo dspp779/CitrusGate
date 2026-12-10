@@ -82,6 +82,12 @@ final class AppController: NSViewController, NSTableViewDataSource, NSTableViewD
     // Classic Mode UI
     private let openClassicWebButton = NSButton(title: "開啟官方登入網頁", target: nil, action: nil)
     private let claimNexonPlugButton = NSButton(title: "設定登入連結", target: nil, action: nil)
+    private let revealCopiesButton = NSButton(title: "在 Finder 顯示", target: nil, action: nil)
+    private let linkTitleLabel = NSTextField(labelWithString: "")
+    private let linkDetailLabel = NSTextField(wrappingLabelWithString: "")
+    private var linkNoticeBox: NSBox!
+    private var nexonPlugLink = NexonPlugLinkCheck.linkedPlaceholder
+    private static let appDisplayName = "CitrusGate Legacy"
     private let downloadClassicButton = NSButton(title: "下載經典版", target: nil, action: nil)
     private let downloadMapleStoryButton = NSButton(title: "下載新楓之谷", target: nil, action: nil)
     private var classicContainer: NSStackView!
@@ -115,6 +121,13 @@ final class AppController: NSViewController, NSTableViewDataSource, NSTableViewD
         loadGGMManifest()
         tableView.reloadData()
         restoreLastGame()
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            // The user may have deleted an old copy or changed the default app in Finder.
+            guard let self, self.screen == .classic else { return }
+            self.refreshNexonPlugHandlerStatus()
+        }
         #endif
         updateVisibility()
     }
@@ -139,10 +152,19 @@ final class AppController: NSViewController, NSTableViewDataSource, NSTableViewD
         assert(controls.map { $0.isEnabled } == before)
     }
 
+    private var previewLinkOverride = false
+
     func configurePreview(_ state: String, qrImage: NSImage?) {
         executablePath = ""
         if state == "games" { selectedGame = nil; screen = .games; return }
-        selectedGame = state == "classic" ? .mapleStoryClassic : .mapleStory
+        selectedGame = state.hasPrefix("classic") ? .mapleStoryClassic : .mapleStory
+        if state.hasPrefix("classic-") {
+            previewLinkOverride = true
+            let old = URL(fileURLWithPath: "/Applications/Beanfun OTP Legacy.app")
+            nexonPlugLink = state == "classic-copy"
+                ? NexonPlugLinkCheck(state: .otherCopy(old), otherCopies: [old])
+                : NexonPlugLinkCheck(state: .otherApp(name: "CitrusGate"), otherCopies: [])
+        }
         statusLabel.stringValue = "合成資料預覽"
         if state == "qr" || state == "expired" {
             screen = .qr
@@ -238,9 +260,15 @@ final class AppController: NSViewController, NSTableViewDataSource, NSTableViewD
         downloadClassicButton.target = self
         downloadClassicButton.action = #selector(handleDownloadClassic)
 
+        revealCopiesButton.bezelStyle = .rounded
+        revealCopiesButton.target = self
+        revealCopiesButton.action = #selector(handleRevealNexonPlugCopies)
+        claimNexonPlugButton.keyEquivalent = ""
+        linkNoticeBox = makeLinkNoticeBox()
+
         classicContainer = NSStackView(views: [
+            linkNoticeBox,
             openClassicWebButton,
-            claimNexonPlugButton,
             downloadClassicButton,
         ])
         classicContainer.orientation = .vertical
@@ -965,26 +993,137 @@ final class AppController: NSViewController, NSTableViewDataSource, NSTableViewD
     }
 
     @objc private func handleClaimNexonPlug() {
+        let appURL = Bundle.main.bundleURL
+        if #available(macOS 12.0, *) {
+            // Bind by location so a same-ID copy (old "Beanfun OTP Legacy.app") cannot keep the link.
+            NSWorkspace.shared.setDefaultApplication(at: appURL, toOpenURLsWithScheme: Self.nexonPlugScheme) { [weak self] error in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if let error {
+                        self.showError(BeanfunError.rejected("設定登入連結失敗：\(error.localizedDescription)"))
+                    } else {
+                        self.finishClaimNexonPlug()
+                    }
+                }
+            }
+            return
+        }
+        // macOS 10.12–11 can only bind by bundle ID; re-registering this copy first
+        // makes Launch Services prefer it over other copies with the same ID.
+        _ = LSRegisterURL(appURL as CFURL, true)
         let status = LSSetDefaultHandlerForURLScheme(
             Self.nexonPlugScheme as NSString,
             Self.beanfunOTPBundleID as NSString
         )
         if status == noErr {
-            refreshNexonPlugHandlerStatus()
-            statusLabel.stringValue = "已將 NexonPlug 設為由 CitrusGate 處理"
+            finishClaimNexonPlug()
         } else {
             showError(BeanfunError.rejected("設定 NexonPlug 處理程式失敗（代碼 \(status)）"))
         }
     }
 
+    private func finishClaimNexonPlug() {
+        refreshNexonPlugHandlerStatus()
+        statusLabel.stringValue = nexonPlugLink.isLinked
+            ? "已將 NexonPlug 設為由這個 CitrusGate Legacy 處理"
+            : "macOS 仍指向其他副本，請在 Finder 刪除不用的副本後再試一次"
+    }
+
+    @objc private func handleRevealNexonPlugCopies() {
+        let urls = nexonPlugLink.state == .temporaryLocation
+            ? [Bundle.main.bundleURL]
+            : NexonPlugLinkCopy.copiesToReveal(nexonPlugLink)
+        guard !urls.isEmpty else { return }
+        NSWorkspace.shared.activateFileViewerSelecting(urls)
+    }
+
     private func refreshNexonPlugHandlerStatus() {
-        let current = LSCopyDefaultHandlerForURLScheme(Self.nexonPlugScheme as CFString)?
-            .takeRetainedValue() as String?
-        let bound = NexonPlugHandlerStatus.isBound(
-            currentHandlerBundleID: current,
-            selfBundleID: Self.beanfunOTPBundleID
+        #if UI_PREVIEW
+        if previewLinkOverride { applyNexonPlugLink(); return }
+        #endif
+        let probe = URL(string: "\(Self.nexonPlugScheme)://check")!
+        let handlerURL = NSWorkspace.shared.urlForApplication(toOpen: probe)
+        let handlerName = handlerURL.map { FileManager.default.displayName(atPath: $0.path) }
+            .map { $0.hasSuffix(".app") ? String($0.dropLast(4)) : $0 }
+        let selfURL = Bundle.main.bundleURL
+        let readOnly = (try? selfURL.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly ?? false
+        let copies = LSCopyApplicationURLsForBundleIdentifier(Self.beanfunOTPBundleID as CFString, nil)?
+            .takeRetainedValue() as? [URL] ?? []
+        nexonPlugLink = NexonPlugLinkCheck.evaluate(
+            handlerBundleID: handlerURL.flatMap { Bundle(url: $0)?.bundleIdentifier },
+            handlerURL: handlerURL,
+            handlerName: handlerName,
+            selfBundleID: Self.beanfunOTPBundleID,
+            selfURL: selfURL,
+            selfOnReadOnlyVolume: readOnly,
+            sameIDCopies: copies
         )
-        claimNexonPlugButton.isHidden = bound
+        applyNexonPlugLink()
+    }
+
+    private func applyNexonPlugLink() {
+        let check = nexonPlugLink
+        let name = Self.appDisplayName
+        linkNoticeBox.isHidden = !check.needsAttention
+        linkTitleLabel.stringValue = NexonPlugLinkCopy.title(check, appName: name)
+        linkDetailLabel.stringValue = NexonPlugLinkCopy.detail(check, appName: name)
+        if let fix = NexonPlugLinkCopy.fixTitle(check, appName: name) {
+            claimNexonPlugButton.title = fix
+            claimNexonPlugButton.isHidden = false
+        } else {
+            claimNexonPlugButton.isHidden = true
+        }
+        let copies = NexonPlugLinkCopy.copiesToReveal(check)
+        if check.state == .temporaryLocation {
+            revealCopiesButton.title = "在 Finder 顯示這個 App"
+            revealCopiesButton.isHidden = false
+        } else {
+            revealCopiesButton.title = copies.count == 1 ? "在 Finder 顯示該副本" : "在 Finder 顯示 \(copies.count) 個副本"
+            revealCopiesButton.isHidden = copies.isEmpty
+        }
+        let warning = !check.isLinked
+        linkNoticeBox.fillColor = warning ? NSColor.systemOrange.withAlphaComponent(0.12) : NSColor.controlBackgroundColor
+        linkNoticeBox.borderColor = warning ? NSColor.systemOrange.withAlphaComponent(0.45) : NSColor.gridColor
+        updateWindowSize(animate: false)
+    }
+
+    private func makeLinkNoticeBox() -> NSBox {
+        linkTitleLabel.font = NSFont.boldSystemFont(ofSize: 12)
+        linkDetailLabel.font = NSFont.systemFont(ofSize: 11)
+        linkDetailLabel.textColor = NSColor.secondaryLabelColor
+        linkDetailLabel.preferredMaxLayoutWidth = 340
+        for button in [claimNexonPlugButton, revealCopiesButton] {
+            button.controlSize = .small
+            button.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        }
+        let buttons = NSStackView(views: [claimNexonPlugButton, revealCopiesButton])
+        buttons.orientation = .horizontal
+        buttons.spacing = 8
+        let stack = NSStackView(views: [linkTitleLabel, linkDetailLabel, buttons])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.edgeInsets = NSEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let box = NSBox()
+        box.boxType = .custom
+        box.cornerRadius = 8
+        box.borderWidth = 1
+        box.titlePosition = .noTitle
+        box.contentViewMargins = .zero
+        box.translatesAutoresizingMaskIntoConstraints = false
+        box.contentView?.addSubview(stack)
+        if let content = box.contentView {
+            NSLayoutConstraint.activate([
+                stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+                stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+                stack.topAnchor.constraint(equalTo: content.topAnchor),
+                stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            ])
+        }
+        box.widthAnchor.constraint(equalToConstant: 380).isActive = true
+        box.isHidden = true
+        return box
     }
 
     @objc private func handlePrimary() {

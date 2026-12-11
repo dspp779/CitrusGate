@@ -651,3 +651,18 @@ enum LaunchPreflight {
 private extension URL {
     var bundleURLIdentifier: String? { Bundle(url: self)?.bundleIdentifier }
 }
+
+/// How standard mode will open the game's .exe, derived during the readiness check.
+struct LaunchEnvironmentSummary: Equatable {
+    enum Route: Equatable { case defaultApplication, cyder }
+    let route: Route?
+
+    var isReady: Bool { route != nil }
+    var detail: String {
+        switch route {
+        case .defaultApplication: return "以系統預設程式開啟 .exe"
+        case .cyder: return "以 Cyder 開啟 .exe"
+        case nil: return "請安裝 Cyder，或設定 .exe 的預設開啟程式。"
+        }
+    }
+}

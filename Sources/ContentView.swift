@@ -6,35 +6,25 @@ struct ContentView: View {
     @State private var showDebug = false
     @State private var hoveredGameID: String?
     @State private var showReadiness = false
+    @State private var titlebarInset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
             if model.mode == .standard {
-                VStack(spacing: 0) {
-                    compactHeader
-                    Divider().opacity(0.55)
-                    ScrollView {
-                        standardContent
-                            .padding(24)
-                            .frame(maxWidth: .infinity, minHeight: 520, alignment: .top)
-                    }
-                    if model.screen != .games && model.screen != .qr {
-                        Divider().opacity(0.55)
-                        HStack(spacing: 8) {
-                            Image(systemName: model.isBusy ? "hourglass" : "lock.shield")
-                                .accessibilityHidden(true)
-                            Text(model.statusMessage)
-                                .lineLimit(2)
-                            Spacer(minLength: 0)
-                        }
-                        .font(.system(size: 11))
-                        .foregroundStyle(CitrusTheme.secondary)
-                        .padding(.horizontal, 24)
-                        .frame(minHeight: 44)
-                    }
+                ZStack(alignment: .top) {
+                    standardScreen
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .transition(.opacity)
+                        .id(model.screen)
+                    standardTopBar
                 }
                 .frame(height: 660)
+                // The window sizes to content plus the hidden titlebar's inset.
+                // Shrink the container by that inset and let the 660-pt screen
+                // overflow upward, so the window stays 660 and every screen
+                // draws under the traffic lights (StandardLayout.titlebar).
+                .frame(height: 660 - titlebarInset, alignment: .bottom)
 
             } else {
                 VStack(spacing: 0) {
@@ -58,15 +48,19 @@ struct ContentView: View {
             FixedWindowConfigurator(
                 mode: model.mode,
                 screen: model.screen,
-                extendContentUnderTitlebar: model.mode == .standard
+                extendContentUnderTitlebar: model.mode == .standard,
+                onTitlebarInset: { inset in
+                    if abs(inset - titlebarInset) > 0.5 { titlebarInset = inset }
+                }
             )
         )
         .tint(CitrusTheme.accent)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.screen)
         .onAppear { model.handleInitialAppearance() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            // The user may have deleted an old copy or changed the default app in Finder.
-            if model.selectedGame?.authFlow == .webNexonPlug { model.refreshNexonPlugHandlerStatus() }
+            // The user may have installed Cyder, deleted an old copy or changed
+            // the default app in Finder while the window was in the background.
+            if model.selectedGame != nil, !model.isBusy { model.refreshLaunchReadiness() }
         }
         .sheet(isPresented: $showReadiness) {
             VStack(spacing: 0) {
@@ -103,26 +97,26 @@ struct ContentView: View {
         }
     }
 
-    private var compactHeader: some View {
-        HStack(spacing: 12) {
+    /// Floats in the transparent titlebar, to the right of the traffic lights.
+    private var standardTopBar: some View {
+        HStack(spacing: 8) {
             if model.screen != .games {
                 Button { model.showGamePicker() } label: {
-                    Image(systemName: "chevron.left").frame(width: 24, height: 28)
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
+                        Text("遊戲")
+                    }
+                    .font(.system(size: 12.5, weight: .medium))
+                    .padding(.horizontal, 10).frame(height: 24)
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(CitrusTheme.hairline))
+                    .contentShape(Capsule())
                 }
-                .buttonStyle(.borderless)
-                .help("選擇其他遊戲")
+                .buttonStyle(.plain)
+                .keyboardShortcut("[", modifiers: .command)
+                .help("選擇其他遊戲（⌘[）")
                 .accessibilityLabel("返回遊戲選擇")
                 .disabled(model.isBusy)
-            } else {
-                Image(systemName: "key.viewfinder")
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(CitrusTheme.accent)
-                    .accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                Text("CITRUSGATE").font(.system(size: 12, weight: .bold, design: .rounded)).tracking(2)
-                Text(model.selectedGame?.name ?? "遊戲登入")
-                    .font(.system(size: 11)).foregroundStyle(CitrusTheme.secondary)
             }
             Spacer()
             Menu {
@@ -139,15 +133,37 @@ struct ContentView: View {
                 }
                 Divider()
                 Button("匯出診斷紀錄…") { model.exportDiagnostics() }
-            } label: { Image(systemName: "ellipsis.circle").font(.title3) }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold))
+            }
             .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .tint(Color.primary)
             .fixedSize()
+            .frame(width: 32, height: 24)
+            // The borderless menu drops backgrounds drawn inside its label.
+            .background(.regularMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(CitrusTheme.hairline).allowsHitTesting(false))
             .accessibilityLabel("更多選項")
             .disabled(model.isBusy)
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 12)
-        .frame(height: 82)
+        .padding(.leading, 80)
+        .padding(.trailing, 14)
+        .frame(height: StandardLayout.titlebar)
+    }
+
+    @ViewBuilder
+    private var standardScreen: some View {
+        switch model.screen {
+        case .games:
+            GameShelfView(model: model)
+        case .welcome, .classic:
+            LaunchPadView(model: model, showReadiness: $showReadiness)
+        case .qr:
+            ScanView(model: model)
+        case .accounts, .otp:
+            AccountPickerView(model: model)
+        }
     }
 
     private var header: some View {
@@ -171,22 +187,6 @@ struct ContentView: View {
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(.bar)
-    }
-
-    @ViewBuilder
-    private var standardContent: some View {
-        switch model.screen {
-        case .games:
-            gamePickerView
-        case .welcome:
-            standardWelcomeView
-        case .qr:
-            standardQRView
-        case .accounts, .otp:
-            standardAccountView
-        case .classic:
-            classicView
-        }
     }
 
     private var gamePickerView: some View {
@@ -220,55 +220,6 @@ struct ContentView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-    }
-
-    private var hasUpdateFailure: Bool {
-        if case .maintenanceOrError = model.classicUpdateStatus { return true }
-        return false
-    }
-
-    private var standardWelcomeView: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            if let game = model.selectedGame {
-                if !hasUpdateFailure {
-                    GameArtwork(game: game).frame(height: 132).clipShape(RoundedRectangle(cornerRadius: 16))
-                }
-
-            }
-            if hasUpdateFailure { ClientUpdateActionsSection(model: model) }
-            Button { model.startLogin() } label: {
-                Label(model.isBusy ? "正在準備登入…" : "產生登入 QR Code", systemImage: "qrcode.viewfinder")
-            }
-            .buttonStyle(CitrusPrimaryButton())
-            .keyboardShortcut(.defaultAction)
-            .disabled(model.isBusy)
-            if !hasUpdateFailure { ClientUpdateActionsSection(model: model) }
-            Button("啟動前檢查") { model.refreshLaunchReadiness(); showReadiness = true }
-                .buttonStyle(.link).foregroundStyle(CitrusTheme.accent)
-            Divider()
-            ExecutablePickerSection(model: model)
-        }
-    }
-
-    private var standardQRView: some View {
-        VStack(spacing: 18) {
-            CitrusSectionHeading(title: "用 Gama Play 掃碼")
-            ZStack {
-                RoundedRectangle(cornerRadius: 20).fill(.white)
-                if let image = model.qrImage {
-                    Image(nsImage: image).interpolation(.none).resizable().scaledToFit().padding(18)
-                } else { ProgressView("正在產生 QR Code…").foregroundStyle(.black) }
-            }
-            .frame(width: 264, height: 264)
-            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(CitrusTheme.hairline))
-            .accessibilityLabel("請用手機 Gama Play 掃描登入 QR Code")
-            Label(model.qrSecondsRemaining > 0 ? "等待手機確認 · 剩餘 \(model.qrSecondsRemaining) 秒" : "QR Code 已到期，請重新產生", systemImage: model.qrSecondsRemaining > 0 ? "iphone" : "clock.badge.exclamationmark")
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(model.qrSecondsRemaining <= 10 ? Color.red : CitrusTheme.secondary)
-            Button("重新產生 QR Code") { model.startLogin() }
-                .buttonStyle(.bordered)
-                .disabled(model.isBusy)
-        }
     }
 
     @ViewBuilder
@@ -368,7 +319,7 @@ struct ContentView: View {
                     .font(.headline)
                 HStack {
                     Image(systemName: "timer")
-                    Text("QR 剩餘時間：約 \(model.qrSecondsRemaining) 秒")
+                    Text(model.qrSecondsRemaining > 0 ? "QR 剩餘時間：約 \(model.qrSecondsRemaining) 秒" : "QR Code 已到期，請重新產生")
                         .monospacedDigit()
                 }
                 .foregroundStyle(model.qrSecondsRemaining <= 10 ? .red : .secondary)
@@ -377,64 +328,6 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity)
             .padding()
-        }
-    }
-
-    private var standardAccountView: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            CitrusSectionHeading(title: "選擇帳號")
-            ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(model.accounts) { account in
-                        Button { model.selectAccount(account) } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "person.crop.circle.fill").font(.system(size: 28)).foregroundStyle(CitrusTheme.accent).accessibilityHidden(true)
-                                Text(account.displayName).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
-                                Spacer(minLength: 0)
-                                Image(systemName: model.selectedAccountID == account.id ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(model.selectedAccountID == account.id ? CitrusTheme.accent : CitrusTheme.secondary)
-                                    .accessibilityHidden(true)
-                            }
-                            .padding(14)
-                            .background(model.selectedAccountID == account.id ? CitrusTheme.accent.opacity(0.09) : CitrusTheme.surface)
-                            .clipShape(RoundedRectangle(cornerRadius: 13))
-                            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(model.selectedAccountID == account.id ? CitrusTheme.accent.opacity(0.5) : CitrusTheme.hairline))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(account.displayName)，\(model.selectedAccountID == account.id ? "已選取" : "未選取")")
-                        .disabled(model.isBusy)
-                    }
-                }
-            }
-            .frame(height: min(CGFloat(model.accounts.count) * 72, 216))
-            if model.selectedAccount != nil {
-                Button { model.launchSelectedAccountViaOpen() } label: {
-                    Label(model.launchUIPhase == .launching ? "正在啟動…" : "啟動遊戲", systemImage: "play.fill")
-                }
-                .buttonStyle(CitrusPrimaryButton())
-                .keyboardShortcut(.defaultAction)
-                .disabled(model.areLaunchButtonsDisabled)
-                HStack {
-                    Button("以 Cyder 開啟") { model.launchSelectedAccountViaCyder() }.disabled(model.areLaunchButtonsDisabled)
-                    if model.selectedGame?.id == GameDefinition.mapleStory.id {
-                        Button("橘子遊戲管理器") { model.launchSelectedAccountViaGGMScheme() }.disabled(model.areLaunchButtonsDisabled)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .controlSize(.small)
-            }
-            if !model.launchStatusText.isEmpty {
-                Label(model.launchStatusText, systemImage: model.launchUIPhase == .launched ? "checkmark.circle.fill" : "hourglass")
-                    .font(.callout).foregroundStyle(model.launchUIPhase == .launched ? Color.green : CitrusTheme.secondary)
-            }
-            if model.selectedGame?.supportsAutomaticLogin == false, model.launchedAccountID != nil {
-                HStack {
-                    Button("複製帳號") { model.copyAccountID() }
-                    Button("複製 OTP") { model.copyOTP() }
-                }
-            }
-            Divider()
-            ExecutablePickerSection(model: model)
         }
     }
 
@@ -943,7 +836,7 @@ private struct ExecutablePickerSection: View {
 
 }
 
-private struct GameArtwork: View {
+struct GameArtwork: View {
     let game: GameDefinition
 
     var body: some View {
@@ -953,6 +846,9 @@ private struct GameArtwork: View {
                     LinearGradient(colors: [Color(red: 0.93, green: 0.94, blue: 0.89), Color(red: 0.82, green: 0.87, blue: 0.76)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 } else if game.id == "elsword" {
                     LinearGradient(colors: [Color(red: 0.12, green: 0.16, blue: 0.23), Color(red: 0.24, green: 0.15, blue: 0.13)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                } else if game.id == GameDefinition.mapleStoryClassic.id {
+                    // Paper tone; the logo's white backdrop is multiplied into it below.
+                    LinearGradient(colors: [Color(red: 0.97, green: 0.95, blue: 0.90), Color(red: 0.92, green: 0.88, blue: 0.80)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 } else { Color.white }
                 if let url = Bundle.main.url(forResource: game.imageName, withExtension: nil, subdirectory: "GameImages"),
                    let image = NSImage(contentsOf: url) {
@@ -960,7 +856,9 @@ private struct GameArtwork: View {
                         Image(nsImage: image).resizable().scaledToFit()
                             .frame(width: min(geometry.size.width * 0.78, game.id == "elsword" ? 112 : 169))
                     } else if game.id == GameDefinition.mapleStoryClassic.id {
-                        Image(nsImage: image).resizable().scaledToFit().padding(8)
+                        Image(nsImage: image).resizable().scaledToFit()
+                            .frame(width: min(geometry.size.width * 0.78, 190))
+                            .blendMode(.multiply)
                     } else {
                         Image(nsImage: image).resizable().scaledToFill()
                             .frame(width: geometry.size.width, height: geometry.size.height).clipped()
@@ -989,6 +887,7 @@ private struct FixedWindowConfigurator: NSViewRepresentable {
     let mode: AppMode
     let screen: AppScreen
     var extendContentUnderTitlebar: Bool = false
+    var onTitlebarInset: (CGFloat) -> Void = { _ in }
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
@@ -1013,6 +912,8 @@ private struct FixedWindowConfigurator: NSViewRepresentable {
                 window.titleVisibility = .visible
             }
             window.backgroundColor = NSColor.windowBackgroundColor
+            onTitlebarInset(extendContentUnderTitlebar
+                ? max(0, window.frame.height - window.contentLayoutRect.height) : 0)
 
             let targetWidth: CGFloat = mode == .standard ? 480 : 760
             let targetHeight: CGFloat

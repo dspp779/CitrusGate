@@ -1471,6 +1471,7 @@ final class AppModel: ObservableObject {
                 let problem = LaunchPreflight.destinationProblem(destination)
                 if let problem { throw BeanfunError.rejected(problem) }
                 let installed = self.nxdlDownloader.findPrimaryExecutable(config: config, in: destination) != nil
+                if !isDeepUpdate && installed { self.classicUpdateStages.apply(.appStep(.prepare, "檢查目前版本")) }
                 let plan = !isDeepUpdate && installed
                     ? try await self.nxdlDownloader.inspectClient(config: config, destination: destination)
                     : ClientUpdatePlan.fullDownload("下載並驗證客戶端檔案。")

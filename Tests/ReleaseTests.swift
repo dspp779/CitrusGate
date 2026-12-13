@@ -256,15 +256,15 @@ enum ReleaseTests {
         ]]]
         var requests = 0
         let synchronized = try NGMClientSynchronization.synchronize(directory: sync, scratch: root, manifest: syncManifest,
-            fetch: { _ in requests += 1; return Data([120, 156, 75, 5, 0, 0, 102, 0, 102]) }, checkCancelled: {}, report: { _ in })
+            fetch: { _ in requests += 1; return Data([120, 156, 75, 5, 0, 0, 102, 0, 102]) }, checkCancelled: {}, report: { _, _, _ in })
         try check(try Data(contentsOf: syncFile) == Data("abcde".utf8), "NGM sync repairs changed object")
         try check(requests == 1 && synchronized.objects == 1, "NGM sync reuses authenticated unchanged object")
         _ = try NGMClientSynchronization.synchronize(directory: sync, scratch: root, manifest: syncManifest,
-            fetch: { _ in throw Failure(message: "unchanged NGM file downloaded again") }, checkCancelled: {}, report: { _ in })
+            fetch: { _ in throw Failure(message: "unchanged NGM file downloaded again") }, checkCancelled: {}, report: { _, _, _ in })
         try Data("abcdX".utf8).write(to: syncFile)
         do {
             _ = try NGMClientSynchronization.synchronize(directory: sync, scratch: root, manifest: syncManifest,
-                fetch: { _ in Data([120, 156, 83, 4, 0, 0, 34, 0, 34]) }, checkCancelled: {}, report: { _ in })
+                fetch: { _ in Data([120, 156, 83, 4, 0, 0, 34, 0, 34]) }, checkCancelled: {}, report: { _, _, _ in })
             throw Failure(message: "unauthenticated NGM object accepted")
         } catch is NxdlDownloaderError { }
         try check(try Data(contentsOf: syncFile) == Data("abcdX".utf8), "failed object authentication preserves file")
@@ -361,6 +361,8 @@ extension ReleaseTests {
         var stages = ClientUpdateStages()
         var visited: [ClientUpdateSlot] = [.prepare]
         var sawProgress: Set<ClientUpdateSlot> = []
+        var details: [String] = []
+        var bars: Set<String> = []
         private var lastStatus = ""
 
         func feed(_ update: NxdlDownloadUpdate) throws {
@@ -381,6 +383,8 @@ extension ReleaseTests {
             try check(stages.slots.contains(stages.slot), "slot \(stages.slot) is not on the route")
             if visited.last != stages.slot { visited.append(stages.slot) }
             if stages.progress != nil { sawProgress.insert(stages.slot) }
+            if details.last != stages.detail { details.append(stages.detail) }
+            if let bar = stages.progress { bars.insert("\(bar.downloadedText)/\(bar.totalText)") }
         }
 
         func message(_ text: String) throws { try feed(.message(text)) }
@@ -461,11 +465,17 @@ extension ReleaseTests {
         try r2.transactionalRun(route: .mapleFullCheck, fixture: "cms-full")
         try check(r2.visited == [.prepare, .compare, .confirm], "R2 slots: \(r2.visited)")
         try check(r2.sawProgress.contains(.compare), "R2 compare shows a percentage")
+        try check(r2.details.contains("比對 V284 完整檔案（76.31 GB），缺少或損壞的會重新下載"), "R2 names version and size")
 
         let r3 = StageRecorder()
         try r3.transactionalRun(route: .maplePatch, fixture: "cms-r3")
         try check(r3.visited == [.prepare, .download, .apply, .confirm], "R3 slots: \(r3.visited)")
         try check(r3.sawProgress.isSuperset(of: [.download, .apply]), "R3 patch download and apply show a percentage")
+        for label in ["確認補丁路線：V282 → V284", "下載補丁 1/1", "讀取補丁：新增 84、更新 986、刪除 2 個檔案",
+                      "檢查原有檔案：1 個需要修復", "修復損壞的檔案 1/1：ResMan.dll", "主程式小更新已套用", "已更新至 V284"] {
+            try check(r3.details.contains(label), "R3 shows \(label): \(r3.details)")
+        }
+        try check(r3.bars.contains("1247/1247 個檔案"), "R3 counts the pre-patch file check to the end")
 
         let r4 = StageRecorder()
         try r4.transactionalRun(route: .mapleExecutable, fixture: "cms-exeonly") {
@@ -482,11 +492,27 @@ extension ReleaseTests {
             try r5.message("官方清單同步完成：補齊 16 個檔案、下載 100 個已校驗物件。")
         }
         try check(r5.visited == [.prepare, .download, .apply, .confirm], "R5 slots: \(r5.visited)")
+        try check(r5.details.contains("下載 39 個補丁（205.29 MiB）"), "R5 names the patch count and size")
+        try check(r5.details.contains("已套用 28 個補丁，11 個改用相容解碼"), "R5 reports the decode fallback")
+
+        let current = StageRecorder()
+        try current.transactionalRun(route: .classicPatch, fixture: "nx-patch")
+        try check(current.details.contains("已是最新版本，無需下載補丁"), "R5 says when there is nothing to download")
+
+        // Fill-in counts files and keeps its bar across files.
+        var fill = ClientUpdateStages()
+        fill.apply(.route(.classicPatch, notice: nil))
+        fill.apply(.appStep(.apply, "比對官方完整清單"))
+        fill.apply(.count(done: 3, total: 173, detail: "補齊新增或變更檔案：a.bundle"))
+        fill.apply(.count(done: 4, total: 173, detail: "補齊新增或變更檔案：b.bundle"))
+        try check(fill.slot == .apply && fill.detail == "補齊新增或變更檔案：b.bundle"
+                  && fill.progress?.downloadedText == "4" && fill.progress?.totalText == "173 個檔案", "fill-in count")
         try check(r5.sawProgress.contains(.download), "R5 patch download shows a percentage")
 
         let r6 = StageRecorder()
         try r6.transactionalRun(route: .classicFull, fixture: "nx-full")
         try check(r6.visited == [.prepare, .download, .confirm], "R6 slots: \(r6.visited)")
+        try check(r6.details.contains("下載 173 個檔案（3.19 GiB）"), "R6 names the file count and size")
 
         let r1 = StageRecorder()
         try r1.message("正在查詢客戶端大小…")

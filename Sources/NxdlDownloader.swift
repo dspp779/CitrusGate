@@ -133,6 +133,9 @@ enum ClientUpdateStageEvent: Equatable {
     case appStep(ClientUpdateSlot, String)
     /// Bytes hashed so far by the final check.
     case confirmProgress(done: UInt64, total: UInt64)
+    /// An app step that counts files, e.g. fill-in. Sets the label and the
+    /// bar together so the bar never blinks out between files.
+    case count(done: Int, total: Int, detail: String)
     /// The private copy replaced the install.
     case committed
 }
@@ -149,6 +152,12 @@ struct ClientUpdateStages: Equatable {
     private(set) var progress: NxdlProgressBarInfo?
     private(set) var isCommitted = false
     private var lastToolBar: NxdlProgressBarInfo?
+    /// R3 facts from the tool, used to make labels concrete.
+    private var currentVersion: String?
+    private var latestVersion: String?
+    /// Files counted while the tool checks old files before patching.
+    private var verifyCount: FileCount?
+    private struct FileCount: Equatable { var done: Int; let total: Int }
 
     init() {}
 
@@ -196,6 +205,10 @@ struct ClientUpdateStages: Equatable {
             let fraction = min(1, Double(done) / Double(total))
             progress = NxdlProgressBarInfo(downloadedText: Self.bytes(done), totalText: Self.bytes(total),
                                            speedText: "", etaText: nil, elapsedText: nil, fraction: fraction)
+        case let .count(done, total, text):
+            guard total > 0 else { return }
+            detail = text
+            progress = Self.countBar(done, total)
         case .committed:
             isCommitted = true
             detail = "已切換至更新後的遊戲檔案"
@@ -210,34 +223,68 @@ struct ClientUpdateStages: Equatable {
         switch route {
         case .maplePatch:
             guard let marker = Self.capture(#"^\[progress\]\s*([a-z_]+)"#, line) else {
-                if line.hasPrefix("Update Minor Patch"), line.hasSuffix("MapleStory.exe updated.") {
-                    step(.apply, "主程式小更新已套用")
-                }
+                notePatchLine(line)
                 return
             }
+            if marker != "begin_verify" { verifyCount = nil }
             switch marker {
             case "scanning", "installing":
-                step(.download, "確認補丁路線")
+                if let current = currentVersion, let latest = latestVersion, current != latest {
+                    step(.download, "確認補丁路線：V\(current) → V\(latest)")
+                } else if let latest = latestVersion {
+                    step(.download, "已是 V\(latest)，確認主程式小更新")
+                } else {
+                    step(.download, "確認補丁路線")
+                }
             case "begin_download":
                 let index = Self.capture(#"idx=(\d+)"#, line), count = Self.capture(#"cnt=(\d+)"#, line)
                 step(.download, index.map { i in count.map { "下載補丁 \(i)/\($0)" } ?? "下載補丁 \(i)" } ?? "下載補丁")
             case "loading_patch": step(.apply, "讀取補丁")
-            case "begin_verify": step(.apply, "檢查原有檔案")
+            case "begin_verify":
+                step(.apply, "檢查原有檔案")
+                if let total = Self.capture(#"begin_verify\((\d+)"#, line).flatMap(Int.init), total > 0 {
+                    verifyCount = FileCount(done: 0, total: total)
+                    progress = Self.countBar(0, total)
+                }
             case "planning": step(.apply, "規劃套用")
             case "begin_apply": step(.apply, "套用補丁")
             case "begin_repair": step(.apply, "修復損壞的檔案")
+            case "repair_progress":
+                if let index = Self.capture(#"repair_progress\((\d+/\d+)"#, line) {
+                    let name = Self.capture(#"repair_progress\(\d+/\d+,\s*([^,)]+)"#, line)
+                    step(.apply, "修復損壞的檔案 \(index)" + (name.map { "：\($0)" } ?? ""))
+                }
             case "minor_patch": step(.apply, "下載並套用主程式小更新")
             case "purging": step(.apply, "清理舊檔")
             default: return
             }
         case .classicPatch:
-            if line.range(of: #"^Done: \d+ patch file\(s\) downloaded"#, options: .regularExpression) != nil {
+            if line.hasPrefix("Client is already at the target version") {
+                step(.download, "已是最新版本，無需下載補丁")
+            } else if let files = Self.capture(#"^Patch manifest loaded: (\d+) file"#, line) {
+                let size = Self.capture(#"\(([\d.]+ [KMGT]?i?B) compressed\)"#, line)
+                step(.download, "下載 \(files) 個補丁" + (size.map { "（\($0)）" } ?? ""))
+            } else if line.range(of: #"^Done: \d+ patch file\(s\) downloaded"#, options: .regularExpression) != nil {
                 step(.apply, "正在套用補丁")
             } else if let applied = Self.capture(#"^Patched: (\d+) file\(s\) applied"#, line) {
                 let failed = Self.capture(#"(\d+) failed"#, line).flatMap(Int.init) ?? 0
                 step(.apply, failed > 0 ? "已套用 \(applied) 個補丁，\(failed) 個改用相容解碼" : "已套用 \(applied) 個補丁")
             }
         case .mapleFullCheck, .mapleExecutable, .freshInstall, .classicFull:
+            if let version = Self.capture(#"^latest version: V(\d+)"#, line) {
+                let size = Self.capture(#"declared install size: ([\d.]+ [KMGT]?i?B)"#, line).map { "（\($0)）" } ?? ""
+                switch route {
+                case .freshInstall: step(slot, "下載 V\(version) 完整遊戲檔案\(size)")
+                case .mapleFullCheck: step(slot, "比對 V\(version) 完整檔案\(size)，缺少或損壞的會重新下載")
+                default: step(slot, "確認 V\(version) 主程式")
+                }
+                return
+            }
+            if let files = Self.capture(#"^Manifest loaded: (\d+) file"#, line) {
+                let size = Self.capture(#"file\(s\), ([\d.]+ [KMGT]?i?B) total"#, line).map { "（\($0)）" } ?? ""
+                step(slot, "下載 \(files) 個檔案\(size)")
+                return
+            }
             guard let downloaded = Self.capture(#"(?i)^done: (\d+) downloaded"#, line).flatMap(Int.init) else {
                 if route == .mapleExecutable, line.hasPrefix("MapleStory.exe:"), line.contains("keeping the existing file") {
                     detail = "保留現有主程式"
@@ -251,6 +298,36 @@ struct ClientUpdateStages: Equatable {
             default: detail = "已下載 \(downloaded) 個檔案"
             }
         }
+    }
+
+    /// cmsdl patch lines without a `[progress]` marker.
+    private mutating func notePatchLine(_ line: String) {
+        if let version = Self.capture(#"^current client version: (\d+)"#, line) { currentVersion = version; return }
+        if let version = Self.capture(#"^latest TMS version: (\d+)"#, line) { latestVersion = version; return }
+        if let count = verifyCount, line.hasPrefix("ok ") || line.hasPrefix("pre-validate fail:") {
+            let done = min(count.done + 1, count.total)
+            verifyCount = FileCount(done: done, total: count.total)
+            progress = Self.countBar(done, count.total)
+            return
+        }
+        if let failed = Self.capture(#"^(\d+) file\(s\) failed pre-patch validation"#, line) {
+            verifyCount = nil
+            step(.apply, "檢查原有檔案：\(failed) 個需要修復")
+        } else if let create = Self.capture(#"^patch plan: (\d+) create"#, line) {
+            let rebuild = Self.capture(#"(\d+) rebuild"#, line) ?? "0", delete = Self.capture(#"(\d+) delete"#, line) ?? "0"
+            step(.apply, "讀取補丁：新增 \(create)、更新 \(rebuild)、刪除 \(delete) 個檔案")
+        } else if line.hasPrefix("Update Minor Patch"), line.contains("checking for ExePatch.dat") {
+            step(slot, "確認主程式小更新")
+        } else if line.hasPrefix("Update Minor Patch"), line.hasSuffix("MapleStory.exe updated.") {
+            step(.apply, "主程式小更新已套用")
+        } else if let version = Self.capture(#"^patching successful: now at version (\d+)"#, line) {
+            step(.apply, "已更新至 V\(version)")
+        }
+    }
+
+    private static func countBar(_ done: Int, _ total: Int) -> NxdlProgressBarInfo {
+        NxdlProgressBarInfo(downloadedText: "\(done)", totalText: "\(total) 個檔案", speedText: "", etaText: nil,
+                            elapsedText: nil, fraction: min(1, Double(done) / Double(total)))
     }
 
     /// Takes the tool tracker's overall bar. A bar identical to the last one
@@ -1823,10 +1900,12 @@ final class NxdlDownloader {
         onUpdate(.stage(.appStep(.apply, "比對官方完整清單")))
         let result = try NGMClientSynchronization.synchronize(directory: transaction.working, scratch: transaction.workspace,
             manifest: manifest, fetch: { try self.fetchUpdateData($0, checkCancelled: checkCancelled) },
-            checkCancelled: checkCancelled, report: {
-                onUpdate(.stage(.appStep(.apply, $0)))
+            checkCancelled: checkCancelled, report: { done, total, fixing in
+                onUpdate(.stage(.count(done: done, total: total,
+                    detail: fixing.map { "補齊新增或變更檔案：\($0)" } ?? "比對官方完整清單")))
             })
         onUpdate(.message("官方清單同步完成：補齊 \(result.files) 個檔案、下載 \(result.objects) 個已校驗物件。"))
+        onUpdate(.stage(.appStep(.apply, result.files > 0 ? "已補齊 \(result.files) 個新增或變更檔案" : "官方清單比對完成，沒有缺少的檔案")))
         try hash.write(to: transaction.working.appendingPathComponent("2982.manifest.hash"), atomically: true, encoding: .utf8)
     }
 

@@ -138,14 +138,15 @@ enum NGMDeltaCompatibility {
 enum NGMClientSynchronization {
     static func synchronize(directory: URL, scratch: URL, manifest: [String: Any],
                             fetch: (URL) throws -> Data, checkCancelled: () throws -> Void,
-                            report: (String) -> Void) throws -> (files: Int, objects: Int) {
+                            report: (_ checked: Int, _ total: Int, _ fixing: String?) -> Void) throws -> (files: Int, objects: Int) {
         guard #available(macOS 10.15.4, *),
               let chunkSize = manifest["chunk_size"] as? Int, chunkSize > 0, chunkSize <= 16 * 1024 * 1024,
               let files = manifest["files"] as? [String: [String: Any]], !files.isEmpty else { throw ClientCheckError.invalidJSON }
         let fm = FileManager.default
         var repaired = 0, downloaded = 0
-        for (encoded, entry) in files.sorted(by: { $0.key < $1.key }) {
+        for (number, (encoded, entry)) in files.sorted(by: { $0.key < $1.key }).enumerated() {
             try checkCancelled()
+            report(number, files.count, nil)
             guard let decoded = Data(base64Encoded: encoded), let path = String(data: decoded, encoding: .utf8),
                   let objects = entry["objects"] as? [String: String],
                   let size = entry["uncompressed_size"] as? Int, size >= 0 else { throw ClientCheckError.invalidJSON }
@@ -176,7 +177,7 @@ enum NGMClientSynchronization {
             } else { unchanged = false }
             if unchanged { source?.closeFile(); continue }
             defer { source?.closeFile() }
-            report("正在補齊新增或變更檔案：" + parts.joined(separator: "/"))
+            report(number, files.count, parts.joined(separator: "/"))
             try fm.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
             let temporary = scratch.appendingPathComponent("ngm-sync-\(UUID().uuidString)")
             guard fm.createFile(atPath: temporary.path, contents: nil) else { throw ClientCheckError.invalidJSON }

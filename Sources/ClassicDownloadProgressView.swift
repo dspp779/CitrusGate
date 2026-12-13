@@ -25,7 +25,7 @@ struct ClassicDownloadProgressView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text(stages.currentTitle).font(.headline)
-                Text(stages.detail).font(.callout).foregroundStyle(CitrusTheme.secondary)
+                Text(model.isCancellingClientDownload ? "正在停止更新；原安裝保持不變…" : stages.detail).font(.callout).foregroundStyle(CitrusTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let progress = stages.progress {
                     HStack(alignment: .lastTextBaseline, spacing: 16) {

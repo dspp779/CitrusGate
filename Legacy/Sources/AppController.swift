@@ -901,6 +901,7 @@ final class AppController: NSViewController, NSTableViewDataSource, NSTableViewD
         }
         let installed = nxdlDownloader.findPrimaryExecutable(config: config, in: destination) != nil
         if !isDeepUpdate && installed {
+            classicDownloadProgressWindow?.apply(update: .stage(.appStep(.prepare, "檢查目前版本")))
             nxdlDownloader.inspectClient(config: config, destination: destination) { result in
                 DispatchQueue.main.async {
                     guard self.gameClientDownloadID == downloadID else { return }
@@ -911,7 +912,7 @@ final class AppController: NSViewController, NSTableViewDataSource, NSTableViewD
                     }
                 }
             }
-        } else { proceed(.fullDownload("檢查並下載客戶端")) }
+        } else { proceed(.fullDownload("檢查並下載用戶端")) }
     }
 
     private func startGameClientDownload(

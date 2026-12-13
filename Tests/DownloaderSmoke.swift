@@ -355,9 +355,10 @@ private final class UpdateCollector: @unchecked Sendable {
             if text.contains("apply_progress(") { applying = true }
             if text.contains("補齊新增或變更檔案") { objectSync = true }
         case let .progress(state):
-            if state.phase == .minorPatch { minor = true }
             if state.statusMessage.contains("apply_progress(") { applying = true }
             if state.statusMessage.contains("補齊新增或變更檔案") { objectSync = true }
+        case let .stage(event):
+            if case let .appStep(_, text) = event, text.contains("補齊新增或變更檔案") { objectSync = true }
         }
     }
 }

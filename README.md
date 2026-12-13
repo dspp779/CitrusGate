@@ -2,9 +2,19 @@
 
 專為 macOS 設計的非官方 Beanfun 遊戲登入工具。本專案原名 Beanfun OTP，現已更名為 CitrusGate；App 識別碼不變，既有設定與 NexonPlug 連結會沿用。升級後請刪除舊的「Beanfun OTP.app」，避免兩個同識別碼的 App 並存。透過 Gama Play 掃描 QR Code，即可安全取得 OTP 並自動啟動遊戲。零外部套件依賴（無需 Python、Node.js 或 Homebrew）。
 
+## 0.10.0 候選版改進
+
+- 更名為 CitrusGate；App 識別碼不變，設定與 NexonPlug 連結沿用。升級後請刪除舊的「Beanfun OTP.app」／「Beanfun OTP Legacy.app」。
+- 一般模式全新介面：記住上次的遊戲、啟動前檢查卡片、每秒倒數的 QR Code（到期可原地重新產生）、單鍵啟動並可改選 Cyder／預設 App／GGM。
+- 更新進度依實際路線列出步驟，只會往前；修補檔下載、套用與最後確認都顯示百分比。
+- Modern 與 Legacy 會檢查 `NexonPlug://` 連結是否交給正確的 App，並提示修復或刪除多餘副本。
+- 深色模式的主要按鈕改用亮色底與深色文字。
+
+發布說明與驗證見 [0.10.0 發布與驗證紀錄](docs/release-0.10.0.md)。
+
 ## 0.9.1 候選版改進
 
-- 經典版差分更新支援官方補丁的 `0x00`、`0x08` 指令，修正「未支援差分指令 0x08」；相容解碼仍失敗時改走完整檔案修復。
+- 經典版差異更新支援官方修補檔的 `0x00`、`0x08` 指令，修正「未支援差異指令 0x08」；相容解碼仍失敗時改走完整檔案修復。
 - 遊戲放在 exFAT、FAT、HFS+ 等非 APFS 磁碟時，已驗證的更新也能切換完成，修正「無法切換已驗證的更新」。
 - 下載器升級為 nxdl `v0.1.3-prerelease1`、cmsdl `v0.3.2`；新楓之谷的更新查詢不會把只在測試頻道發布的版本當成更新。
 
@@ -12,23 +22,23 @@
 
 ## 0.9.0 候選版改進
 
-- 重新整理一般模式的遊戲選擇、掃碼、帳號與更新介面，提供啟動前檢查及遮蔽後的診斷匯出。
-- 下載器固定為 nxdl `v0.1.2-prerelease9`、cmsdl `v0.2.9`，加入具備來源版本條件的差分更新與 TMS Minor Patch 路線。
+- 重新整理一般模式的遊戲選擇、QR Code 登入、帳號與更新介面，提供啟動前檢查及遮蔽後的診斷匯出。
+- 下載器固定為 nxdl `v0.1.2-prerelease9`、cmsdl `v0.2.9`，加入具備來源版本條件的差異更新與 TMS Minor Patch 路線。
 - 更新判斷不再依檔案總大小宣告最新；小更新、警告與未知結果分別處理。
-- 既有安裝在隔離副本更新並校驗後才切換，取消保留原安裝。V282→V283、經典版官方歷史差分及中斷恢復實測見 [D 驗證紀錄](docs/differential-update-validation.md)。
+- 既有安裝在隔離副本更新並驗證後才切換，取消保留原安裝。V282→V283、經典版官方歷史差異檔及中斷恢復實測見 [D 驗證紀錄](docs/differential-update-validation.md)。
 - Modern／Legacy 同步 Issue #5 的保守 WebToken 選擇策略。
 - 新版下載工具需要 macOS 11 以上；Legacy 較舊系統的登入功能仍保留。
 
-正式版更新說明、最後程式碼／UI 檢查、差分更新限制與發布前驗收見 [0.9.0 發布與驗證紀錄](docs/release-0.9.0.md)。
+正式版更新說明、最後程式碼／UI 檢查、差異更新限制與發布前驗收見 [0.9.0 發布與驗證紀錄](docs/release-0.9.0.md)。
 
 ## 核心特色
 
 - **零依賴與獨立運作**：純原生成品，解壓即用，不需安裝任何執行環境。
 - **支援多款經典遊戲**：新楓之谷、楓之谷：經典版、新瑪奇、艾爾之光。
-- **自動帶參登入與啟動**：掃碼後自動獲取 OTP 並帶參啟動遊戲，單一帳號自動一鍵登入。
+- **自動帶入參數登入與啟動**：掃描 QR Code 後自動取得 OTP 並帶入參數啟動遊戲，單一帳號自動一鍵登入。
 - **自動 Quarantine 防護**：啟動前自動清除 macOS 隔離標記 (`com.apple.quarantine`)，避免 Wine / Cyder 權限阻擋。
 - **經典版 NexonPlug 協定整合**：支援網頁 `NexonPlug://` 協定接收與轉發，具備單一實例與冷啟動自動結束機制。
-- **客戶端一鍵下載**：整合釘選版客戶端下載器 ([cmsdl](docs/cmsdl-maplestory-download.md) / [nxdl](docs/nxdl-classic-download.md))，自動完成解壓與路徑還原。
+- **用戶端一鍵下載**：整合釘選版用戶端下載器 ([cmsdl](docs/cmsdl-maplestory-download.md) / [nxdl](docs/nxdl-classic-download.md))，自動完成解壓與路徑還原。
 
 ## 版本對比
 
@@ -43,9 +53,9 @@
 
 ## 主要功能亮點
 
-- **一般模式**：以精簡介面選擇遊戲與帳號，支援一鍵掃碼、自動取得 OTP 及遊戲啟動。
+- **一般模式**：以精簡介面選擇遊戲與帳號，支援一鍵掃描登入、自動取得 OTP 及遊戲啟動。
 - **進階模式 (Modern 版)**：查看完整 Shell 啟動指令、即時 Debug Log 與敏感參數維護。
-- **楓之谷：經典版支援**：配合 [Cyder 正式版](https://github.com/dspp779/CyderBits/releases/latest) 使用，支援 `NexonPlug://` 帶參自動關閉。
+- **楓之谷：經典版支援**：配合 [Cyder 正式版](https://github.com/dspp779/CyderBits/releases/latest) 使用，支援 `NexonPlug://` 帶入參數自動關閉。
 - **新楓之谷雙引擎**：可自由選擇北美官方 **MapleStory Launcher** (CrossOver 25) 或 [Cyder 新楓之谷分支](https://github.com/dspp779/CyderBits/releases/tag/v0.7.0-maplestory)。
 
 ## 玩家指南與專題文件

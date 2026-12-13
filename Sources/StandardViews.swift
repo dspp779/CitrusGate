@@ -285,7 +285,7 @@ struct GameShelfView: View {
     }
 
     private func authLabel(_ game: GameDefinition) -> String {
-        game.authFlow == .webNexonPlug ? "網頁登入" : "Gama Play 掃碼登入"
+        game.authFlow == .webNexonPlug ? "網頁登入" : "Gama Play 掃描登入"
     }
 }
 
@@ -355,7 +355,7 @@ struct LaunchPadView: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    StepRail(steps: isClassic ? ["官網登入", "啟動遊戲"] : ["掃碼登入", "選擇帳號", "啟動遊戲"],
+                    StepRail(steps: isClassic ? ["官網登入", "啟動遊戲"] : ["掃描登入", "選擇帳號", "啟動遊戲"],
                              current: isClassic && model.launchUIPhase == .launched ? 3 : 1)
                     SectionLabel(
                         title: "啟動前檢查",
@@ -385,7 +385,7 @@ struct LaunchPadView: View {
                     .disabled(model.isBusy)
                 } else {
                     Button { model.startLogin() } label: {
-                        Label(model.isBusy ? "正在準備登入…" : "產生登入 QR Code", systemImage: "qrcode.viewfinder")
+                        Label(model.isDownloadingGameClient ? "正在更新…" : model.isBusy ? "正在準備登入…" : "產生登入 QR Code", systemImage: "qrcode.viewfinder")
                     }
                     .buttonStyle(CitrusPrimaryButton())
                     .keyboardShortcut(.defaultAction)
@@ -431,7 +431,7 @@ struct LaunchPadView: View {
         return ReadinessRow(
             state: .warn,
             title: "找不到 \(game.executableName)",
-            detail: supportsClientUpdates ? "下載完整客戶端，或指定已安裝的位置。" : "請指定已安裝的位置。",
+            detail: supportsClientUpdates ? "下載完整用戶端，或指定已安裝的位置。" : "請指定已安裝的位置。",
             actions: AnyView(HStack(spacing: 8) {
                 if supportsClientUpdates {
                     Button { download() } label: { Label("下載\(game.id == GameDefinition.mapleStoryClassic.id ? "經典版" : game.name)", systemImage: "arrow.down.circle") }
@@ -579,11 +579,11 @@ struct ScanView: View {
         let urgent = remaining <= 10
         let fraction = CGFloat(remaining) / CGFloat(AppModel.qrLifetime)
         return VStack(spacing: 0) {
-            StepRail(steps: ["掃碼登入", "選擇帳號", "啟動遊戲"], current: 1)
+            StepRail(steps: ["掃描登入", "選擇帳號", "啟動遊戲"], current: 1)
                 .padding(.horizontal, StandardLayout.gutter)
                 .padding(.top, StandardLayout.titlebar + 6)
             VStack(spacing: 4) {
-                Text("用 Gama Play 掃碼")
+                Text("用 Gama Play 掃描")
                     .font(.system(size: 24, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Text("手機確認後會自動進入下一步")
@@ -693,7 +693,7 @@ struct AccountPickerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            StepRail(steps: ["掃碼登入", "選擇帳號", "啟動遊戲"], current: model.launchUIPhase == .launched ? 4 : 2)
+            StepRail(steps: ["掃描登入", "選擇帳號", "啟動遊戲"], current: model.launchUIPhase == .launched ? 4 : 2)
                 .padding(.top, StandardLayout.titlebar + 6)
             CitrusSectionHeading(title: "選擇帳號")
                 .padding(.top, 16)

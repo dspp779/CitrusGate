@@ -103,7 +103,13 @@ final class AppModel: ObservableObject {
         }
     }
     @Published private(set) var isDownloadingGameClient = false
-    @Published private(set) var classicDownloadStatus = ""
+    /// The update sheet's stage strip; the single owner of which step is shown.
+    @Published private(set) var classicUpdateStages = ClientUpdateStages()
+    /// One-line status for the launch pad while an update runs.
+    var classicDownloadStatus: String {
+        guard isDownloadingGameClient else { return "" }
+        return "\(classicUpdateStages.currentTitle)：\(classicUpdateStages.detail)"
+    }
     @Published private(set) var isCancellingClientDownload = false
     @Published private(set) var classicDownloadProgress = NxdlDownloadProgressState()
     @Published private(set) var gameClientDownloadTitle = ""
@@ -194,6 +200,11 @@ final class AppModel: ObservableObject {
     #if UI_PREVIEW
     private var previewLinkOverride = false
     private var previewEnvironmentOverride = false
+    /// Update-sheet preview states and the route each one renders.
+    static let previewUpdateRoutes: [String: ClientUpdateRoute] = [
+        "update": .maplePatch, "minor": .maplePatch, "compare": .mapleFullCheck, "fallback": .mapleFullCheck,
+        "classic-apply": .classicPatch, "fresh": .freshInstall, "verifying": .mapleFullCheck, "cancelling": .mapleFullCheck,
+    ]
 
     func configurePreview(_ state: String) {
         didStartManifestRefresh = true
@@ -215,14 +226,35 @@ final class AppModel: ObservableObject {
                         GameAccount(id: "preview-b", sn: "fixture-b", displayName: "很長的帳號名稱，用來檢查文字換行與按鈕是否完整顯示")]
             selectedAccountID = accounts.first?.id
             statusMessage = "登入完成，請選擇帳號。"
-        } else if state == "update" || state == "minor" {
-            gameClientDownloadTitle = "更新新楓之谷"
-            classicDownloadProgress.phase = state == "minor" ? .minorPatch : .downloading
-            classicDownloadProgress.overall = NxdlProgressBarInfo(downloadedText: "74.50 MiB", totalText: "176.88 MiB", speedText: "12.30 MiB/s", etaText: "ETA 8s", elapsedText: "00:00:06", fraction: 0.42)
-            classicDownloadProgress.currentFileNames = [state == "minor" ? "ExePatch.dat" : "非常長的遊戲資源檔案名稱_Character_00001.wz"]
-        } else if state == "verifying" || state == "cancelling" {
-            gameClientDownloadTitle = "更新新楓之谷"
-            classicDownloadProgress.phase = .finishing
+        } else if let route = Self.previewUpdateRoutes[state] {
+            gameClientDownloadTitle = route == .classicPatch ? "更新新楓之谷：經典版" : "更新新楓之谷"
+            isDownloadingGameClient = true
+            var stages = ClientUpdateStages()
+            stages.apply(.route(route, notice: state == "fallback" ? "差異更新未完成，改為完整檢查；原安裝仍保留。" : nil))
+            stages.apply(.toolStarted)
+            let bar = NxdlProgressBarInfo(downloadedText: "3.72 GiB", totalText: "8.86 GiB", speedText: "61.30 MiB/s",
+                                          etaText: "ETA 1m 26s", elapsedText: nil, fraction: 0.42)
+            switch state {
+            case "update":
+                stages.noteToolLine("[progress] begin_download(idx=1, cnt=1, total=9509150714)")
+                stages.noteToolBar(bar)
+            case "minor":
+                stages.noteToolLine("[progress] minor_patch(V284, total=195907968)")
+                stages.noteToolBar(NxdlProgressBarInfo(downloadedText: "78.47 MiB", totalText: "186.83 MiB", speedText: "18.20 MiB/s",
+                                                       etaText: "ETA 6s", elapsedText: nil, fraction: 0.42))
+            case "compare", "fallback":
+                stages.noteToolBar(NxdlProgressBarInfo(downloadedText: "22.25 GiB", totalText: "76.13 GiB", speedText: "1.31 GiB/s",
+                                                       etaText: "ETA 41s", elapsedText: "00:00:17", fraction: 0.29))
+            case "classic-apply":
+                stages.noteToolLine("Done: 39 patch file(s) downloaded, 0 failed.")
+            case "fresh":
+                stages.noteToolBar(bar)
+                classicDownloadProgress.currentFileNames = ["非常長的遊戲資源檔案名稱_Character_00001.wz"]
+            default: // verifying, cancelling
+                stages.apply(.appStep(.confirm, "切換前逐檔確認更新副本"))
+                stages.apply(.confirmProgress(done: 33_285_996_544, total: 81_741_783_040))
+            }
+            classicUpdateStages = stages
             isCancellingClientDownload = state == "cancelling"
         } else if state == "advanced" {
             mode = .advanced
@@ -270,7 +302,7 @@ final class AppModel: ObservableObject {
             previewEnvironmentOverride = true
             launchEnvironment = LaunchEnvironmentSummary(route: .defaultApplication)
             classicUpdateStatus = .updateAvailable
-            clientUpdateDetail = "可套用補丁更新至最新版本，約需下載 312 MB。"
+            clientUpdateDetail = "可套用修補檔更新至最新版本，約需下載 312 MB。"
         } else if state == "readiness" {
             readinessItems = [LaunchReadinessItem(title: "遊戲主程式", detail: "請選擇 MapleStory.exe。", isReady: false),
                               LaunchReadinessItem(title: "啟動環境", detail: "請安裝 Cyder，或設定 .exe 的預設開啟程式。", isReady: false)]
@@ -447,7 +479,7 @@ final class AppModel: ObservableObject {
                     let result = try await client.pollQRLogin()
                     switch result {
                     case .confirmed:
-                        statusMessage = "掃碼成功，正在交換登入 Cookie…"
+                        statusMessage = "掃描成功，正在交換登入 Cookie…"
                         isBusy = true
                         try await client.completeQRLogin()
                         let loadedAccounts = try await client.fetchAccounts(for: game)
@@ -1409,7 +1441,7 @@ final class AppModel: ObservableObject {
             self.isBusy = true
             self.showClassicDownloadProgress = true
             self.classicDownloadProgress = NxdlDownloadProgressState(statusMessage: "正在確認更新路線…")
-            self.classicDownloadStatus = "正在確認更新路線…"
+            self.classicUpdateStages = ClientUpdateStages()
             defer {
                 if self.downloadID == id {
                     self.isDownloadingGameClient = false
@@ -1423,12 +1455,15 @@ final class AppModel: ObservableObject {
                     guard let self, self.downloadID == id, self.isDownloadingGameClient else { return }
                     switch value {
                     case let .message(message):
-                        self.classicDownloadStatus = message
-                        self.classicDownloadProgress.notePhase(message)
-                    case var .progress(progress):
-                        progress.notePhase(progress.statusMessage)
+                        self.classicUpdateStages.noteToolLine(message)
+                    case let .progress(progress):
+                        if progress.statusMessage != self.classicDownloadProgress.statusMessage {
+                            self.classicUpdateStages.noteToolLine(progress.statusMessage)
+                        }
                         self.classicDownloadProgress = progress
-                        if !progress.statusMessage.isEmpty { self.classicDownloadStatus = progress.statusMessage }
+                        self.classicUpdateStages.noteToolBar(progress.overall)
+                    case let .stage(event):
+                        self.classicUpdateStages.apply(event)
                     }
                 }
             }
@@ -1436,9 +1471,10 @@ final class AppModel: ObservableObject {
                 let problem = LaunchPreflight.destinationProblem(destination)
                 if let problem { throw BeanfunError.rejected(problem) }
                 let installed = self.nxdlDownloader.findPrimaryExecutable(config: config, in: destination) != nil
+                if !isDeepUpdate && installed { self.classicUpdateStages.apply(.appStep(.prepare, "檢查目前版本")) }
                 let plan = !isDeepUpdate && installed
                     ? try await self.nxdlDownloader.inspectClient(config: config, destination: destination)
-                    : ClientUpdatePlan.fullDownload("下載並驗證客戶端檔案。")
+                    : ClientUpdatePlan.fullDownload("下載並驗證用戶端檔案。")
                 try Task.checkCancellation()
                 self.clientUpdateDetail = plan.detail
                 // Reserve a private replacement tree, application scratch files,

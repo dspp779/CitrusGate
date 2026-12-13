@@ -4,7 +4,8 @@ struct ClassicDownloadProgressView: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        let state = model.classicDownloadProgress
+        let stages = model.classicUpdateStages
+        let files = model.classicDownloadProgress.currentFileNamesText
         VStack(alignment: .leading, spacing: 24) {
             HStack(alignment: .top) {
                 Text(model.gameClientDownloadTitle)
@@ -12,40 +13,43 @@ struct ClassicDownloadProgressView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 12)
-                Image(systemName: state.phase == .patching ? "wrench.and.screwdriver" : "arrow.down.circle")
+                Image(systemName: icon(for: stages.slot))
                     .font(.system(size: 30, weight: .light)).foregroundStyle(CitrusTheme.accent).accessibilityHidden(true)
             }
-            DownloadPhaseBar(current: state.phase, indeterminate: state.overall == nil)
-            VStack(alignment: .leading, spacing: 12) {
-                Text(state.isCheckingIntegrity ? "檢查檔案完整性" : state.phase.rawValue).font(.headline)
-                if let overall = state.overall {
+            DownloadPhaseBar(titles: stages.slots.map(stages.title(of:)), current: stages.currentIndex,
+                             indeterminate: stages.progress == nil)
+            if let notice = stages.notice {
+                Label(notice, systemImage: "arrow.triangle.branch")
+                    .font(.callout).foregroundStyle(CitrusTheme.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(stages.currentTitle).font(.headline)
+                Text(model.isCancellingClientDownload ? "正在停止更新；原安裝保持不變…" : stages.detail).font(.callout).foregroundStyle(CitrusTheme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let progress = stages.progress {
                     HStack(alignment: .lastTextBaseline, spacing: 16) {
-                        Text(overall.fraction, format: .percent.precision(.fractionLength(0)))
+                        Text(progress.fraction, format: .percent.precision(.fractionLength(0)))
                             .font(.system(size: 52, weight: .semibold, design: .rounded)).monospacedDigit()
                             .contentTransition(.numericText())
-                            .accessibilityLabel("\(state.phase.rawValue)，\(Int(overall.fraction * 100))%")
+                            .accessibilityLabel("\(stages.currentTitle)，\(Int(progress.fraction * 100))%")
                         Spacer(minLength: 0)
                         VStack(alignment: .trailing, spacing: 3) {
-                            Text("\(overall.downloadedText) / \(overall.totalText)")
-                            if !state.isCheckingIntegrity { Text(overall.speedText) }
-                            if !state.isCheckingIntegrity, let remaining = overall.remainingTimeText {
-                                Text("剩餘 \(remaining)")
-                            }
+                            Text("\(progress.downloadedText) / \(progress.totalText)")
+                            if stages.showsRate, !progress.speedText.isEmpty { Text(progress.speedText) }
+                            if stages.showsRate, let remaining = progress.remainingTimeText { Text("剩餘 \(remaining)") }
                         }
                         .font(.callout.monospacedDigit()).foregroundStyle(CitrusTheme.secondary)
                         .padding(.bottom, 8)
                     }
-                    ProgressView(value: overall.fraction).tint(CitrusTheme.accent)
+                    ProgressView(value: progress.fraction).tint(CitrusTheme.accent)
                         .accessibilityHidden(true)
-                } else {
-                    Text(phaseDescription(state.phase)).font(.callout).foregroundStyle(CitrusTheme.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if let names = state.currentFileNamesText {
-                Label(names, systemImage: "doc")
+            if let files, stages.slot == .download || stages.slot == .compare {
+                Label(files, systemImage: "doc")
                     .font(.system(size: 11, design: .monospaced)).foregroundStyle(CitrusTheme.secondary)
-                    .lineLimit(2).truncationMode(.middle).help(names)
+                    .lineLimit(2).truncationMode(.middle).help(files)
             }
             Divider()
             HStack(alignment: .center, spacing: 16) {
@@ -63,64 +67,51 @@ struct ClassicDownloadProgressView: View {
         .tint(CitrusTheme.accent)
     }
 
-    private func phaseDescription(_ phase: ClientDownloadPhase) -> String {
-        switch phase {
-        case .preparing: return "正在確認本機版本、更新路線與磁碟空間。"
-        case .checking: return "比對既有檔案，確認需要更新的內容。"
-        case .downloading: return "正在取得遊戲檔案，進度將隨下載更新。"
-        case .patching: return "正在將補丁套用至遊戲檔案，請保留此視窗。"
-        case .minorPatch: return "正在更新遊戲主程式。"
-        case .finishing: return "正在校驗新檔案；校驗通過後才會切換，既有遊戲不受影響。"
+    private func icon(for slot: ClientUpdateSlot) -> String {
+        switch slot {
+        case .apply: return "wrench.and.screwdriver"
+        case .compare, .confirm: return "checkmark.shield"
+        case .prepare, .download: return "arrow.down.circle"
         }
     }
 }
 
-/// Five-stage strip so a long update shows where it is, not just a percentage.
+/// Stage strip for one update route. Earlier slots are done, so nothing gets
+/// a check mark without having run; see `ClientUpdateStages`.
 struct DownloadPhaseBar: View {
-    let current: ClientDownloadPhase
-    /// No byte count yet: the active segment shows moving stripes instead of a fill.
+    let titles: [String]
+    let current: Int
+    /// No bar for the current step: the active segment shows moving stripes.
     var indeterminate = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let stages = ["準備", "檢查", "下載", "套用", "完成"]
-
-    static func stageIndex(_ phase: ClientDownloadPhase) -> Int {
-        switch phase {
-        case .preparing: return 0
-        case .checking: return 1
-        case .downloading: return 2
-        case .patching, .minorPatch: return 3
-        case .finishing: return 4
-        }
-    }
-
     var body: some View {
-        let active = Self.stageIndex(current)
         HStack(spacing: 6) {
-            ForEach(Array(Self.stages.enumerated()), id: \.offset) { index, title in
+            ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
                 VStack(alignment: .leading, spacing: 6) {
                     Group {
-                        if index == active && indeterminate && !reduceMotion {
+                        if index == current && indeterminate && !reduceMotion {
                             FlowingStripes()
                         } else {
-                            Capsule().fill(index < active ? CitrusTheme.ok : index == active ? CitrusTheme.fill : CitrusTheme.hairline)
+                            Capsule().fill(index < current ? CitrusTheme.ok : index == current ? CitrusTheme.fill : CitrusTheme.hairline)
                         }
                     }
                     .frame(height: 4)
                     HStack(spacing: 3) {
-                        if index < active {
+                        if index < current {
                             Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(CitrusTheme.ok)
                         }
                         Text(title)
-                            .font(.system(size: 11.5, weight: index == active ? .semibold : .regular))
-                            .foregroundStyle(index == active ? Color.primary : CitrusTheme.secondary)
+                            .font(.system(size: 11.5, weight: index == current ? .semibold : .regular))
+                            .foregroundStyle(index == current ? Color.primary : CitrusTheme.secondary)
+                            .lineLimit(1).minimumScaleFactor(0.85)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("第 \(active + 1) 階段，共 \(Self.stages.count) 階段：\(Self.stages[active])")
+        .accessibilityLabel("第 \(current + 1) 階段，共 \(titles.count) 階段：\(titles[min(current, titles.count - 1)])")
     }
 }
 

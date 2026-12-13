@@ -7,9 +7,9 @@ enum ClientCheckError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidJSON: return "無法解析客戶端大小資訊（JSON 無效）"
-        case .missingTotalSize: return "無法解析客戶端大小資訊（缺少 total_size）"
-        case .invalidSize: return "客戶端大小資訊不是有效的非負整數"
+        case .invalidJSON: return "無法解析用戶端大小資訊（JSON 無效）"
+        case .missingTotalSize: return "無法解析用戶端大小資訊（缺少 total_size）"
+        case .invalidSize: return "用戶端大小資訊不是有效的非負整數"
         }
     }
 }

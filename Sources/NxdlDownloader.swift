@@ -79,66 +79,309 @@ struct NxdlOSC94Progress: Equatable {
     let percent: Int?
 }
 
-enum ClientDownloadPhase: String, CaseIterable {
-    case preparing = "準備", checking = "檢查檔案", downloading = "下載", patching = "套用補丁", minorPatch = "主程式小更新", finishing = "完成檢查"
+/// The update path a run takes. It fixes which stage slots the sheet shows,
+/// so a slot is never ticked without having run.
+/// See docs/superpowers/specs/2026-12-13-update-stage-flow-design.md.
+enum ClientUpdateRoute: Equatable {
+    /// R1: the folder does not exist; the tool writes straight into it.
+    case freshInstall
+    /// R2: cmsdl `--download` over a private copy: compare and re-fetch in one pass.
+    case mapleFullCheck
+    /// R3: cmsdl `--patch latest`.
+    case maplePatch
+    /// R4: cmsdl `--download --filter=MapleStory.exe` on a current base.
+    case mapleExecutable
+    /// R5: nxdl `--patch`, then the app's compatibility decode and fill-in.
+    case classicPatch
+    /// R6: nxdl `--download` over a private copy.
+    case classicFull
+
+    var slots: [ClientUpdateSlot] {
+        switch self {
+        case .freshInstall: return [.prepare, .download]
+        case .mapleFullCheck: return [.prepare, .compare, .confirm]
+        case .maplePatch, .classicPatch: return [.prepare, .download, .apply, .confirm]
+        case .mapleExecutable, .classicFull: return [.prepare, .download, .confirm]
+        }
+    }
+
+    /// Sub-label when the tool starts.
+    fileprivate var toolStartDetail: String {
+        switch self {
+        case .freshInstall: return "正在下載遊戲檔案"
+        case .mapleFullCheck: return "比對既有檔案，缺少或損壞的會重新下載"
+        case .maplePatch: return "確認修補路線"
+        case .mapleExecutable: return "確認主程式版本"
+        case .classicPatch: return "下載修補檔"
+        case .classicFull: return "重新下載完整遊戲檔案"
+        }
+    }
+}
+
+enum ClientUpdateSlot: Int, Comparable, CaseIterable {
+    case prepare, compare, download, apply, confirm
+    static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+/// Stage boundaries that only the app knows. Tool output never produces these.
+enum ClientUpdateStageEvent: Equatable {
+    /// The route is set (or changed by a fallback, with a notice saying so).
+    case route(ClientUpdateRoute, notice: String?)
+    /// The tool process was launched: enter the route's first tool slot.
+    case toolStarted
+    /// An app-side step inside a slot, e.g. compatibility decode in 套用.
+    case appStep(ClientUpdateSlot, String)
+    /// Bytes hashed so far by the final check.
+    case confirmProgress(done: UInt64, total: UInt64)
+    /// An app step that counts files, e.g. fill-in. Sets the label and the
+    /// bar together so the bar never blinks out between files.
+    case count(done: Int, total: Int, detail: String)
+    /// The private copy replaced the install.
+    case committed
+}
+
+/// Single owner of the update sheet's stage strip. Slots only move forward;
+/// the one visible restart is a route change, which carries a notice.
+struct ClientUpdateStages: Equatable {
+    private(set) var route: ClientUpdateRoute?
+    private(set) var slot: ClientUpdateSlot = .prepare
+    private(set) var detail = "正在確認更新路線…"
+    private(set) var notice: String?
+    /// The current step's bar. Reset whenever the step changes, so a bar
+    /// never carries over from an earlier step.
+    private(set) var progress: NxdlProgressBarInfo?
+    private(set) var isCommitted = false
+    private var lastToolBar: NxdlProgressBarInfo?
+    /// R3 facts from the tool, used to make labels concrete.
+    private var currentVersion: String?
+    private var latestVersion: String?
+    /// Files counted while the tool checks old files before patching.
+    private var verifyCount: FileCount?
+    private struct FileCount: Equatable { var done: Int; let total: Int }
+
+    init() {}
+
+    /// Slots shown in the strip. Before the route is known, only 準備.
+    var slots: [ClientUpdateSlot] { route?.slots ?? [.prepare] }
+
+    var currentIndex: Int { slots.firstIndex(of: slot) ?? 0 }
+
+    func title(of slot: ClientUpdateSlot) -> String {
+        switch slot {
+        case .prepare: return "準備"
+        case .compare: return "比對並補齊"
+        case .download: return route == .mapleExecutable ? "主程式" : "下載"
+        case .apply: return "套用"
+        case .confirm: return "確認並切換"
+        }
+    }
+
+    var currentTitle: String { title(of: slot) }
+
+    /// Speed and ETA describe the network only while downloading or applying
+    /// downloaded patches; comparing and the final check read local disk.
+    var showsRate: Bool { slot == .download || slot == .apply }
+
+    mutating func apply(_ event: ClientUpdateStageEvent) {
+        switch event {
+        case let .route(next, notice):
+            if route != nil && route != next {
+                // Route change (patch failed, full repair follows): redraw
+                // the strip for the new route instead of moving backwards.
+                slot = .prepare
+                isCommitted = false
+            }
+            route = next
+            if let notice { self.notice = notice }
+            detail = "已確定更新路線"
+            resetProgress()
+        case .toolStarted:
+            guard let route, let first = route.slots.first(where: { $0 != .prepare }) else { return }
+            step(first, route.toolStartDetail)
+        case let .appStep(target, text):
+            step(target, text)
+        case let .confirmProgress(done, total):
+            guard slot == .confirm, total > 0 else { return }
+            let fraction = min(1, Double(done) / Double(total))
+            progress = NxdlProgressBarInfo(downloadedText: Self.bytes(done), totalText: Self.bytes(total),
+                                           speedText: "", etaText: nil, elapsedText: nil, fraction: fraction)
+        case let .count(done, total, text):
+            guard total > 0 else { return }
+            detail = text
+            progress = Self.countBar(done, total)
+        case .committed:
+            isCommitted = true
+            detail = "已切換至更新後的遊戲檔案"
+        }
+    }
+
+    /// Reads one line of tool output. Only exact markers for the current
+    /// route are acted on; app messages and free text never move a slot.
+    mutating func noteToolLine(_ raw: String) {
+        let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let route, !line.isEmpty else { return }
+        switch route {
+        case .maplePatch:
+            guard let marker = Self.capture(#"^\[progress\]\s*([a-z_]+)"#, line) else {
+                notePatchLine(line)
+                return
+            }
+            if marker != "begin_verify" { verifyCount = nil }
+            switch marker {
+            case "scanning", "installing":
+                if let current = currentVersion, let latest = latestVersion, current != latest {
+                    step(.download, "確認修補路線：V\(current) → V\(latest)")
+                } else if let latest = latestVersion {
+                    step(.download, "已是 V\(latest)，確認主程式小更新")
+                } else {
+                    step(.download, "確認修補路線")
+                }
+            case "begin_download":
+                let index = Self.capture(#"idx=(\d+)"#, line), count = Self.capture(#"cnt=(\d+)"#, line)
+                step(.download, index.map { i in count.map { "下載修補檔 \(i)/\($0)" } ?? "下載修補檔 \(i)" } ?? "下載修補檔")
+            case "loading_patch": step(.apply, "讀取修補檔")
+            case "begin_verify":
+                step(.apply, "檢查原有檔案")
+                if let total = Self.capture(#"begin_verify\((\d+)"#, line).flatMap(Int.init), total > 0 {
+                    verifyCount = FileCount(done: 0, total: total)
+                    progress = Self.countBar(0, total)
+                }
+            case "planning": step(.apply, "規劃套用")
+            case "begin_apply": step(.apply, "套用修補檔")
+            case "begin_repair": step(.apply, "修復損壞的檔案")
+            case "repair_progress":
+                if let index = Self.capture(#"repair_progress\((\d+/\d+)"#, line) {
+                    let name = Self.capture(#"repair_progress\(\d+/\d+,\s*([^,)]+)"#, line)
+                    step(.apply, "修復損壞的檔案 \(index)" + (name.map { "：\($0)" } ?? ""))
+                }
+            case "minor_patch": step(.apply, "下載並套用主程式小更新")
+            case "purging": step(.apply, "清理舊檔")
+            default: return
+            }
+        case .classicPatch:
+            if line.hasPrefix("Client is already at the target version") {
+                step(.download, "已是最新版本，無需下載修補檔")
+            } else if let files = Self.capture(#"^Patch manifest loaded: (\d+) file"#, line) {
+                let size = Self.capture(#"\(([\d.]+ [KMGT]?i?B) compressed\)"#, line)
+                step(.download, "下載 \(files) 個修補檔" + (size.map { "（\($0)）" } ?? ""))
+            } else if line.range(of: #"^Done: \d+ patch file\(s\) downloaded"#, options: .regularExpression) != nil {
+                step(.apply, "正在套用修補檔")
+            } else if let applied = Self.capture(#"^Patched: (\d+) file\(s\) applied"#, line) {
+                let failed = Self.capture(#"(\d+) failed"#, line).flatMap(Int.init) ?? 0
+                step(.apply, failed > 0 ? "已套用 \(applied) 個修補檔，\(failed) 個改用相容解碼" : "已套用 \(applied) 個修補檔")
+            }
+        case .mapleFullCheck, .mapleExecutable, .freshInstall, .classicFull:
+            if let version = Self.capture(#"^latest version: V(\d+)"#, line) {
+                let size = Self.capture(#"declared install size: ([\d.]+ [KMGT]?i?B)"#, line).map { "（\($0)）" } ?? ""
+                switch route {
+                case .freshInstall: step(slot, "下載 V\(version) 完整遊戲檔案\(size)")
+                case .mapleFullCheck: step(slot, "比對 V\(version) 完整檔案\(size)，缺少或損壞的會重新下載")
+                default: step(slot, "確認 V\(version) 主程式")
+                }
+                return
+            }
+            if let files = Self.capture(#"^Manifest loaded: (\d+) file"#, line) {
+                let size = Self.capture(#"file\(s\), ([\d.]+ [KMGT]?i?B) total"#, line).map { "（\($0)）" } ?? ""
+                step(slot, "下載 \(files) 個檔案\(size)")
+                return
+            }
+            guard let downloaded = Self.capture(#"(?i)^done: (\d+) downloaded"#, line).flatMap(Int.init) else {
+                if route == .mapleExecutable, line.hasPrefix("MapleStory.exe:"), line.contains("keeping the existing file") {
+                    detail = "保留現有主程式"
+                }
+                return
+            }
+            let current = Self.capture(#"(\d+) already up to date"#, line).flatMap(Int.init) ?? 0
+            switch route {
+            case .mapleFullCheck: detail = "已比對 \(downloaded + current) 個檔案，重新下載 \(downloaded) 個"
+            case .mapleExecutable: detail = downloaded > 0 ? "主程式已更新" : "主程式保持不變"
+            default: detail = "已下載 \(downloaded) 個檔案"
+            }
+        }
+    }
+
+    /// cmsdl patch lines without a `[progress]` marker.
+    private mutating func notePatchLine(_ line: String) {
+        if let version = Self.capture(#"^current client version: (\d+)"#, line) { currentVersion = version; return }
+        if let version = Self.capture(#"^latest TMS version: (\d+)"#, line) { latestVersion = version; return }
+        if let count = verifyCount, line.hasPrefix("ok ") || line.hasPrefix("pre-validate fail:") {
+            let done = min(count.done + 1, count.total)
+            verifyCount = FileCount(done: done, total: count.total)
+            progress = Self.countBar(done, count.total)
+            return
+        }
+        if let failed = Self.capture(#"^(\d+) file\(s\) failed pre-patch validation"#, line) {
+            verifyCount = nil
+            step(.apply, "檢查原有檔案：\(failed) 個需要修復")
+        } else if let create = Self.capture(#"^patch plan: (\d+) create"#, line) {
+            let rebuild = Self.capture(#"(\d+) rebuild"#, line) ?? "0", delete = Self.capture(#"(\d+) delete"#, line) ?? "0"
+            step(.apply, "讀取修補檔：新增 \(create)、更新 \(rebuild)、刪除 \(delete) 個檔案")
+        } else if line.hasPrefix("Update Minor Patch"), line.contains("checking for ExePatch.dat") {
+            step(slot, "確認主程式小更新")
+        } else if line.hasPrefix("Update Minor Patch"), line.hasSuffix("MapleStory.exe updated.") {
+            step(.apply, "主程式小更新已套用")
+        } else if let version = Self.capture(#"^patching successful: now at version (\d+)"#, line) {
+            step(.apply, "已更新至 V\(version)")
+        }
+    }
+
+    private static func countBar(_ done: Int, _ total: Int) -> NxdlProgressBarInfo {
+        NxdlProgressBarInfo(downloadedText: "\(done)", totalText: "\(total) 個檔案", speedText: "", etaText: nil,
+                            elapsedText: nil, fraction: min(1, Double(done) / Double(total)))
+    }
+
+    /// Takes the tool tracker's overall bar. A bar identical to the last one
+    /// seen is a stale copy riding along with another update, not new
+    /// progress, so it cannot resurrect a bar reset by a step change.
+    mutating func noteToolBar(_ bar: NxdlProgressBarInfo?) {
+        guard let bar, bar != lastToolBar else { return }
+        lastToolBar = bar
+        guard slot != .prepare, slot != .confirm else { return }
+        progress = bar
+    }
+
+    /// Enters `target` if it is later than the current slot and belongs to
+    /// the route. An earlier or absent slot only updates the sub-label:
+    /// e.g. a second patch download during 套用 stays in 套用.
+    private mutating func step(_ target: ClientUpdateSlot, _ text: String) {
+        guard text != detail || target > slot else { return }
+        if target > slot, slots.contains(target) { slot = target }
+        detail = text
+        resetProgress()
+    }
+
+    private mutating func resetProgress() {
+        progress = nil
+    }
+
+    private static func capture(_ pattern: String, _ text: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              match.numberOfRanges > 1, let range = Range(match.range(at: 1), in: text) else { return nil }
+        return String(text[range])
+    }
+
+    private static func bytes(_ value: UInt64) -> String {
+        String(format: "%.2f GiB", Double(value) / 1_073_741_824)
+    }
 }
 
 struct NxdlDownloadProgressState: Equatable {
-    var phase: ClientDownloadPhase = .preparing
-    mutating func notePhase(_ message: String) {
-        let value = message.lowercased()
-        let next: ClientDownloadPhase
-        if value.contains("minor_patch") || value.contains("minor patch") || value.contains("exepatch") {
-            next = .minorPatch
-        } else if value.contains("[progress] scanning") || value.contains("verif") || value.contains("檢查") || value.contains("驗證") {
-            next = .checking
-        } else if value.contains("[progress] patch") || value.contains("[progress] begin_apply") || value.contains("applying") || value.contains("套用") {
-            next = .patching
-        } else if value.contains("done:") || value.contains("updated.") || value.contains("nothing to do") {
-            next = .finishing
-        } else if value.contains("starting download") || value.contains("下載中") {
-            next = .downloading
-        } else { return }
-        if phase != next {
-            overall = nil
-            currentFileNames = []
-            isVerifyingExistingFiles = false
-        }
-        phase = next
-    }
-
     var statusMessage: String = ""
     var overall: NxdlProgressBarInfo?
     var currentFileNames: [String] = []
     var destinationURL: URL? = nil
-    /// True while the displayed file names come from nxdl's "already present
-    /// and verified" lines rather than active per-file download progress.
-    /// Set by `noteVerifiedFile`, cleared by `upsert` (real download progress).
-    var isVerifyingExistingFiles: Bool = false
 
     var currentFileName: String? { currentFileNames.first }
 
     var currentFileNamesText: String? {
         currentFileNames.isEmpty ? nil : currentFileNames.joined(separator: ", ")
     }
-
-    /// `currentFileNames` stores display basenames (not paths relative to
-    /// `destinationURL`), so file existence cannot be used as a signal here —
-    /// it would false-positive on any file that already happens to share a
-    /// basename with a file under the destination. Rely only on the speed
-    /// heuristic (verification reads local disk far faster than a network
-    /// download) and the explicit verified-file flag.
-    var isCheckingIntegrity: Bool {
-        if isVerifyingExistingFiles { return true }
-        if let speed = overall?.speedText, speed.contains("GB/s") || speed.contains("GiB/s") {
-            return true
-        }
-        return false
-    }
 }
 
 enum NxdlDownloadUpdate: Equatable {
     case message(String)
+    case stage(ClientUpdateStageEvent)
     case progress(NxdlDownloadProgressState)
 }
 
@@ -245,6 +488,11 @@ enum NxdlProgressParser {
             return .progress(tracker.state)
         }
 
+        if let step = parseStepProgress(raw) {
+            tracker.setOverall(step)
+            return .progress(tracker.state)
+        }
+
         if isStatusLine(cleaned) || cleaned.hasPrefix("nxdl:") || cleaned.hasPrefix("Error:") {
             tracker.setStatusMessage(cleaned)
             return .progress(tracker.state)
@@ -301,6 +549,22 @@ enum NxdlProgressParser {
             elapsedText: parsed.elapsedText,
             fraction: parsed.fraction
         )
+    }
+
+    /// Parses cmsdl's patch-route bar, which has no spinner or elapsed time:
+    /// `[=====>----] 1.20 GiB/8.86 GiB (60 MiB/s, ETA 2m)`. It measures the
+    /// whole current step (patch download, apply, minor update), so it is
+    /// treated like the aggregate bar. cmsdl indents it like a per-file bar;
+    /// the ETA and the missing file name tell the two apart.
+    static func parseStepProgress(_ raw: String) -> NxdlProgressBarInfo? {
+        let cleaned = stripANSI(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleaned.first == "[",
+              cleaned.range(of: #"\[\d{2}:\d{2}(:\d{2})?\]"#, options: .regularExpression) == nil,
+              let parsed = parseGenericProgressBar(cleaned),
+              parsed.etaText != nil, parsed.filename == nil else { return nil }
+        return NxdlProgressBarInfo(downloadedText: parsed.downloadedText, totalText: parsed.totalText,
+                                   speedText: parsed.speedText, etaText: parsed.etaText,
+                                   elapsedText: nil, fraction: parsed.fraction)
     }
 
     /// Parses an indented per-file bar. Lines carrying an elapsed timestamp
@@ -550,7 +814,6 @@ final class NxdlProgressTracker {
 
     func setOverall(_ overall: NxdlProgressBarInfo) {
         state.overall = overall
-        if state.phase == .preparing { state.phase = .downloading }
         if !frameFileNames.isEmpty {
             state.currentFileNames = frameFileNames
             frameFileNames = []
@@ -558,10 +821,6 @@ final class NxdlProgressTracker {
     }
 
     func upsert(_ file: NxdlFileProgressInfo) {
-        // Real per-file download progress means we're no longer just
-        // reporting verified/skipped files.
-        state.isVerifyingExistingFiles = false
-        if state.phase == .checking { state.phase = .downloading }
         guard !frameFileNames.contains(file.displayName) else { return }
         frameFileNames.append(file.displayName)
         // Publish while the frame is still growing; a shorter list waits for the
@@ -573,7 +832,6 @@ final class NxdlProgressTracker {
 
     func setStatusMessage(_ message: String) {
         state.statusMessage = message
-        state.notePhase(message)
     }
 
     func setDestinationURL(_ url: URL?) {
@@ -583,14 +841,12 @@ final class NxdlProgressTracker {
     /// Publishes a file name parsed from an "already present and verified" line
     /// so the UI can show which file is being integrity-checked.
     func noteVerifiedFile(_ displayName: String) {
-        state.isVerifyingExistingFiles = true
         if state.currentFileNames == [displayName] { return }
         state.currentFileNames = [displayName]
     }
 
     func messageUpdate(_ message: String) -> NxdlDownloadUpdate {
         state.statusMessage = message
-        state.notePhase(message)
         return .message(message)
     }
 }
@@ -610,16 +866,16 @@ enum NxdlDownloaderError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case let .binaryDownloadFailed(message):
-            return "無法下載客戶端工具：\(message)"
+            return "無法下載更新工具：\(message)"
         case let .binaryNotExecutable(path):
-            return "客戶端工具無法執行：\(path)"
+            return "更新工具無法執行：\(path)"
         case let .binaryChecksumMismatch(expected, actual):
-            return "客戶端工具校驗失敗（預期 \(expected)，實際 \(actual)）"
+            return "更新工具驗證失敗（預期 \(expected)，實際 \(actual)）"
         case let .processFailed(code, output):
             if output.isEmpty {
-                return "客戶端工具失敗（結束代碼 \(code)）"
+                return "更新工具失敗（結束代碼 \(code)）"
             }
-            return "客戶端工具失敗（結束代碼 \(code)）：\(output)"
+            return "更新工具失敗（結束代碼 \(code)）：\(output)"
         case let .pathNormalizeFailed(message):
             return "無法還原下載檔案路徑：\(message)"
         case let .incompleteUpdate(message): return message
@@ -856,6 +1112,7 @@ final class NxdlDownloader {
                     self.runTransactionalUpdate(config: config, binary: binary, destination: destination,
                         operation: operation, epoch: epoch, onUpdate: onUpdate, completion: completion)
                 } else {
+                    onUpdate(.stage(.route(.freshInstall, notice: nil)))
                     self.runDownload(config: config, binary: binary, destination: destination,
                         operation: operation, epoch: epoch, onUpdate: onUpdate, completion: completion)
                 }
@@ -1145,7 +1402,7 @@ final class NxdlDownloader {
                 return
             } catch let error as NxdlDownloaderError {
                 if case .binaryChecksumMismatch = error {
-                    log("快取的 \(config.binaryFileName) 校驗失敗，將重新下載：\(error.localizedDescription)")
+                    log("快取的 \(config.binaryFileName) 驗證失敗，將重新下載：\(error.localizedDescription)")
                     try? fileManager.removeItem(at: url)
                     // Fall through to download.
                 } else {
@@ -1159,6 +1416,7 @@ final class NxdlDownloader {
         }
 
         onUpdate(.message("正在下載 \(config.binaryFileName)（\(config.releaseTag)）…"))
+        onUpdate(.stage(.appStep(.prepare, "下載更新工具")))
         do {
             try fileManager.createDirectory(at: supportDir, withIntermediateDirectories: true)
         } catch {
@@ -1222,7 +1480,8 @@ final class NxdlDownloader {
             return
         }
 
-        onUpdate(.message("正在查詢客戶端大小…"))
+        onUpdate(.message("正在查詢用戶端大小…"))
+        onUpdate(.stage(.appStep(.prepare, "查詢遊戲檔案大小")))
 
         let stdoutPipe = Pipe()
         let stderrPipe = stdoutPipe
@@ -1259,7 +1518,7 @@ final class NxdlDownloader {
             if process.terminationStatus != 0 {
                 let cleaned = NxdlProgressParser.stripANSI(stderrText.isEmpty ? stdoutText : stderrText)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
-                let detail = cleaned.isEmpty ? "無法取得客戶端大小" : "無法取得客戶端大小：\(cleaned)"
+                let detail = cleaned.isEmpty ? "無法取得用戶端大小" : "無法取得用戶端大小：\(cleaned)"
                 completion(.failure(NxdlDownloaderError.processFailed(process.terminationStatus, detail)))
                 return
             }
@@ -1269,7 +1528,7 @@ final class NxdlDownloader {
             else {
                 completion(.failure(NxdlDownloaderError.processFailed(
                     process.terminationStatus,
-                    "無法取得客戶端大小（找不到 JSON）"
+                    "無法取得用戶端大小（找不到 JSON）"
                 )))
                 return
             }
@@ -1296,7 +1555,7 @@ final class NxdlDownloader {
             return
         }
 
-        onUpdate(.message("正在查詢客戶端檔案清單…"))
+        onUpdate(.message("正在查詢用戶端檔案清單…"))
 
         let stdoutPipe = Pipe()
         let stderrPipe = stdoutPipe
@@ -1333,7 +1592,7 @@ final class NxdlDownloader {
             if process.terminationStatus != 0 {
                 let cleaned = NxdlProgressParser.stripANSI(stderrText.isEmpty ? stdoutText : stderrText)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
-                let detail = cleaned.isEmpty ? "無法取得客戶端檔案清單" : "無法取得客戶端檔案清單：\(cleaned)"
+                let detail = cleaned.isEmpty ? "無法取得用戶端檔案清單" : "無法取得用戶端檔案清單：\(cleaned)"
                 completion(.failure(NxdlDownloaderError.processFailed(process.terminationStatus, detail)))
                 return
             }
@@ -1360,6 +1619,7 @@ final class NxdlDownloader {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 onUpdate(.message("正在建立安全更新副本；完成驗證後才會切換遊戲資料夾。"))
+                onUpdate(.stage(.appStep(.prepare, "建立安全更新副本；確認前不會動到原安裝")))
                 let check = { if self.currentEpoch != epoch { throw NxdlDownloaderError.cancelled } }
                 let transaction = try ClientUpdateTransaction(destination: destination, checkCancelled: check)
                 var handedOff = false
@@ -1396,6 +1656,13 @@ final class NxdlDownloader {
                     }
                 }
                 if operation == .download || executableOnly { try prepareFullRepair() }
+                let route: ClientUpdateRoute
+                if config == .cmsdlMapleStory {
+                    route = executableOnly ? .mapleExecutable : operation == .patch ? .maplePatch : .mapleFullCheck
+                } else {
+                    route = operation == .patch ? .classicPatch : .classicFull
+                }
+                onUpdate(.stage(.route(route, notice: nil)))
                 if executableOnly && retainExecutable {
                     onUpdate(.message("主版本一致，保留既有主程式，避免覆蓋遊戲端的小更新。"))
                 }
@@ -1406,19 +1673,18 @@ final class NxdlDownloader {
                         if config == .nxdlClassic {
                             try self.synchronizeClassic(transaction: transaction, checkCancelled: check, onUpdate: onUpdate)
                         }
-                        var verification = NxdlDownloadProgressState()
-                        verification.phase = .finishing
-                        verification.statusMessage = "正在驗證更新後的遊戲檔案…"
-                        onUpdate(.progress(verification))
-                        try self.verifyUpdatedClient(config: config, directory: transaction.working, checkCancelled: check)
+                        onUpdate(.stage(.appStep(.confirm, "切換前逐檔確認更新副本")))
+                        try self.verifyUpdatedClient(config: config, directory: transaction.working, checkCancelled: check,
+                            onProgress: { done, total in onUpdate(.stage(.confirmProgress(done: done, total: total))) })
                         if config == .nxdlClassic {
                             let patchdata = transaction.working.appendingPathComponent("patchdata")
                             if self.fileManager.fileExists(atPath: patchdata.path) { try self.fileManager.removeItem(at: patchdata) }
                         }
                         try transaction.commit(checkCancelled: check)
+                        onUpdate(.stage(.committed))
                         if config == .nxdlClassic {
                             self.processLock.lock()
-                            self.completionSummary = "經典版檔案校驗完成，已安全切換至目標版本。"
+                            self.completionSummary = "經典版檔案驗證完成，已安全切換至目標版本。"
                             self.processLock.unlock()
                         }
                         completion(.success(()))
@@ -1440,7 +1706,8 @@ final class NxdlDownloader {
                         if config == .nxdlClassic, let failure = error as? NxdlDownloaderError,
                            case let .processFailed(_, detail) = failure, detail.contains("unknown patch opcode") {
                             do {
-                                onUpdate(.message("工具遇到未支援的差分指令，正在以相容解碼完成已校驗的補丁…"))
+                                onUpdate(.message("工具遇到未支援的差異指令，正在以相容解碼完成已驗證的修補檔…"))
+                                onUpdate(.stage(.appStep(.apply, "以相容方式解碼修補檔")))
                                 try self.completeClassicCompatibility(transaction: transaction, checkCancelled: check)
                                 finish(.success(()))
                                 return
@@ -1457,7 +1724,9 @@ final class NxdlDownloader {
                         // Missing routes and damaged old input can be recovered
                         // by the tools' authenticated full-file download. Keep
                         // it inside the private copy as well.
-                        onUpdate(.message("差分更新未完成，改用完整檔案修復；原安裝仍保留。\(patchError.localizedDescription)"))
+                        onUpdate(.message("差異更新未完成，改用完整檔案修復；原安裝仍保留。\(patchError.localizedDescription)"))
+                        onUpdate(.stage(.route(config == .cmsdlMapleStory ? .mapleFullCheck : .classicFull,
+                                               notice: "差異更新未完成，改為完整檢查；原安裝仍保留。")))
                         do {
                             try prepareFullRepair()
                             self.runDownload(config: config, binary: binary, destination: transaction.working,
@@ -1472,8 +1741,11 @@ final class NxdlDownloader {
     /// Validate authoritative file digests, not just the patcher's exit status
     /// or final version marker. This also catches incomplete NGM patch routes
     /// which omit newly added files.
+    /// `onProgress` receives (bytes hashed, total bytes) at most every 250 ms,
+    /// and once at the end.
     func verifyUpdatedClient(config: GameClientToolConfig, directory: URL,
-                                     checkCancelled: () throws -> Void) throws {
+                             checkCancelled: () throws -> Void,
+                             onProgress: ((UInt64, UInt64) -> Void)? = nil) throws {
         let manifestURL: URL
         if config == .nxdlClassic {
             let hash: String
@@ -1529,18 +1801,34 @@ final class NxdlDownloader {
                 files.append((path, hash, false))
             }
         }
+        var checked: [(URL, String, String, Bool)] = []
         for (path, expected, sha1) in files {
-            try checkCancelled()
             let components = path.replacingOccurrences(of: "\\", with: "/").components(separatedBy: "/")
             guard !components.isEmpty, components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains(":") }) else {
                 throw ClientCheckError.invalidJSON
             }
-            let file = components.reduce(directory) { $0.appendingPathComponent($1) }
+            checked.append((components.reduce(directory) { $0.appendingPathComponent($1) }, path, expected, sha1))
+        }
+        // Sizes only feed the progress bar; a missing file still fails below.
+        let total = checked.reduce(UInt64(0)) { sum, entry in
+            sum + UInt64((try? entry.0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+        var done: UInt64 = 0
+        var lastReport = Date.distantPast
+        func count(_ bytes: Int) {
+            done += UInt64(bytes)
+            let now = Date()
+            if now.timeIntervalSince(lastReport) >= 0.25 { lastReport = now; onProgress?(min(done, total), total) }
+        }
+        for (file, path, expected, sha1) in checked {
+            try checkCancelled()
             guard file.resolvingSymlinksInPath().path == file.standardizedFileURL.path,
-                  try Self.updateDigest(file, sha1: sha1, chunkSize: ngmChunkSize, checkCancelled: checkCancelled).lowercased() == expected.lowercased() else {
+                  try Self.updateDigest(file, sha1: sha1, chunkSize: ngmChunkSize, checkCancelled: checkCancelled,
+                                        onBytes: count).lowercased() == expected.lowercased() else {
                 throw NxdlDownloaderError.incompleteUpdate("更新後檔案未通過完整性檢查：\(path)。原安裝仍保留，可改用完整下載修復。")
             }
         }
+        onProgress?(total, total)
     }
 
     private func completeClassicCompatibility(transaction: ClientUpdateTransaction,
@@ -1581,7 +1869,7 @@ final class NxdlDownloader {
                   ordered.enumerated().allSatisfy({ $0.offset == $0.element.0 }),
                   (try patch.resourceValues(forKeys: [.fileSizeKey])).fileSize == patchSize,
                   try Self.updateDigest(patch, sha1: true, chunkSize: chunkSize, checkCancelled: checkCancelled).lowercased() == ordered.map({ $0.1 }).joined().lowercased() else {
-                throw NxdlDownloaderError.incompleteUpdate("相容補丁未通過官方物件雜湊校驗。")
+                throw NxdlDownloaderError.incompleteUpdate("相容解碼的修補檔未通過官方物件雜湊驗證。")
             }
             let original = transaction.destination.appendingPathComponent(relative)
             let output = transaction.working.appendingPathComponent(relative)
@@ -1594,7 +1882,7 @@ final class NxdlDownloader {
             try fileManager.removeItem(at: patch)
             applied += 1
         }
-        guard applied > 0 else { throw NxdlDownloaderError.incompleteUpdate("沒有可安全續接的差分指令。") }
+        guard applied > 0 else { throw NxdlDownloaderError.incompleteUpdate("沒有可安全續接的差異指令。") }
         try target.write(to: transaction.working.appendingPathComponent("2982.manifest.hash"), atomically: true, encoding: .utf8)
     }
 
@@ -1609,17 +1897,15 @@ final class NxdlDownloader {
         }
         guard hash.range(of: "^[a-fA-F0-9]{32}$", options: .regularExpression) != nil else { throw ClientCheckError.invalidJSON }
         let manifest = try fetchUpdateJSON(URL(string: "https://tw-ngm.maplestoryclassic.games.gamania.com/\(hash)")!, checkCancelled: checkCancelled)
-        var progress = NxdlDownloadProgressState()
-        progress.phase = .checking
-        progress.statusMessage = "正在比對官方完整清單與差分結果…"
-        onUpdate(.progress(progress))
+        onUpdate(.stage(.appStep(.apply, "比對官方完整清單")))
         let result = try NGMClientSynchronization.synchronize(directory: transaction.working, scratch: transaction.workspace,
             manifest: manifest, fetch: { try self.fetchUpdateData($0, checkCancelled: checkCancelled) },
-            checkCancelled: checkCancelled, report: {
-                progress.phase = .downloading; progress.statusMessage = $0
-                onUpdate(.progress(progress))
+            checkCancelled: checkCancelled, report: { done, total, fixing in
+                onUpdate(.stage(.count(done: done, total: total,
+                    detail: fixing.map { "補齊新增或變更檔案：\($0)" } ?? "比對官方完整清單")))
             })
-        onUpdate(.message("官方清單同步完成：補齊 \(result.files) 個檔案、下載 \(result.objects) 個已校驗物件。"))
+        onUpdate(.message("官方清單同步完成：補齊 \(result.files) 個檔案、下載 \(result.objects) 個已驗證物件。"))
+        onUpdate(.stage(.appStep(.apply, result.files > 0 ? "已補齊 \(result.files) 個新增或變更檔案" : "官方清單比對完成，沒有缺少的檔案")))
         try hash.write(to: transaction.working.appendingPathComponent("2982.manifest.hash"), atomically: true, encoding: .utf8)
     }
 
@@ -1656,7 +1942,8 @@ final class NxdlDownloader {
         var data: Data?; var status: Int?; var error: Error?
     }
 
-    private static func updateDigest(_ url: URL, sha1: Bool, chunkSize: Int, checkCancelled: () throws -> Void) throws -> String {
+    private static func updateDigest(_ url: URL, sha1: Bool, chunkSize: Int, checkCancelled: () throws -> Void,
+                                     onBytes: (Int) -> Void = { _ in }) throws -> String {
         let handle = try FileHandle(forReadingFrom: url)
         defer { handle.closeFile() }
         if sha1 {
@@ -1666,6 +1953,7 @@ final class NxdlDownloader {
                 let hash: String? = autoreleasepool {
                     let data = handle.readData(ofLength: chunkSize)
                     if data.isEmpty { return nil }
+                    onBytes(data.count)
                     var digest = [UInt8](repeating: 0, count: Int(CC_SHA1_DIGEST_LENGTH))
                     data.withUnsafeBytes { raw in _ = CC_SHA1(raw.baseAddress, CC_LONG(data.count), &digest) }
                     return digest.map { String(format: "%02x", $0) }.joined()
@@ -1684,6 +1972,7 @@ final class NxdlDownloader {
                     if sha1 { _ = CC_SHA1_Update(&one, raw.baseAddress, CC_LONG(data.count)) }
                     else { _ = CC_SHA256_Update(&two, raw.baseAddress, CC_LONG(data.count)) }
                 }
+                onBytes(data.count)
                 return data.count
             }
             if count == 0 { break }
@@ -1731,7 +2020,8 @@ final class NxdlDownloader {
                 catch { pty.slave.closeFile(); throw error }
                 pty.slave.closeFile()
                 defer { self.clearProcess(process) }
-                onUpdate(.message(operation == .patch ? "正在套用更新…" : Self.downloadStatusMessage(for: config)))
+                onUpdate(.message(operation == .patch ? "正在執行更新工具…" : Self.downloadStatusMessage(for: config)))
+                onUpdate(.stage(.toolStarted))
                 let parser = NxdlOutputStreamParser()
                 var carry = Data(), lines: [String] = []
                 var buffer = [UInt8](repeating: 0, count: 32768)
@@ -1748,6 +2038,7 @@ final class NxdlDownloader {
                         switch update {
                         case let .message(text): message = text
                         case let .progress(state): message = state.statusMessage
+                        case .stage: message = ""
                         }
                         if !message.isEmpty {
                             lines.append(message)
@@ -1804,12 +2095,12 @@ final class NxdlDownloader {
 
     private static func downloadStatusMessage(for config: GameClientToolConfig) -> String {
         if config == .nxdlClassic {
-            return "正在下載新楓之谷：經典版客戶端…"
+            return "正在下載新楓之谷：經典版用戶端…"
         }
         if config == .cmsdlMapleStory {
-            return "正在下載新楓之谷客戶端…"
+            return "正在下載新楓之谷用戶端…"
         }
-        return "正在下載遊戲客戶端…"
+        return "正在下載遊戲用戶端…"
     }
 
     /// Returns the longest UTF-8 prefix of `buffer`, leaving incomplete trailing

@@ -30,20 +30,24 @@ enum LegacyUIPreview {
             }
             let progress = ClassicDownloadProgressWindowController(title: "更新新楓之谷", onCancel: {})
             progress.window!.appearance = appearance
+            progress.apply(update: .stage(.route(.maplePatch, notice: nil)))
+            progress.apply(update: .stage(.toolStarted))
+            progress.apply(update: .message("[progress] minor_patch(V284, total=195907968)"))
             var state = NxdlDownloadProgressState()
-            state.phase = .minorPatch
             state.currentFileNames = ["ExePatch.dat"]
-            state.overall = NxdlProgressBarInfo(downloadedText: "176 MiB", totalText: "176 MiB", speedText: "10 MiB/s", etaText: "ETA 0s", elapsedText: "00:18", fraction: 1)
+            state.overall = NxdlProgressBarInfo(downloadedText: "176 MiB", totalText: "186.83 MiB", speedText: "10 MiB/s", etaText: "ETA 1s", elapsedText: nil, fraction: 0.94)
             progress.apply(update: .progress(state))
             assert(!progress.previewIsIndeterminate)
-            progress.apply(update: .message("[progress] begin_apply(files=978)"))
-            assert(progress.previewIsIndeterminate && !progress.previewHasStaleDetail)
-            progress.apply(update: .progress(state))
             try snapshot(progress.window!, output: output, name: "legacy-minor-\(dark ? "dark" : "light")")
-            state = NxdlDownloadProgressState(statusMessage: "正在驗證更新後的遊戲檔案…")
-            state.phase = .finishing
-            progress.apply(update: .progress(state))
+            progress.apply(update: .message("Update Minor Patch (V284): MapleStory.exe updated."))
             assert(progress.previewIsIndeterminate && !progress.previewHasStaleDetail)
+            // The same bar riding along with a later update must not come back.
+            progress.apply(update: .progress(state))
+            assert(progress.previewIsIndeterminate)
+            progress.apply(update: .stage(.appStep(.confirm, "切換前逐檔確認更新副本")))
+            assert(progress.previewIsIndeterminate && !progress.previewHasStaleDetail)
+            progress.apply(update: .stage(.confirmProgress(done: 33_285_996_544, total: 81_741_783_040)))
+            assert(!progress.previewIsIndeterminate)
             try snapshot(progress.window!, output: output, name: "legacy-verifying-\(dark ? "dark" : "light")")
             progress.setCancelling()
             progress.apply(update: .progress(state))

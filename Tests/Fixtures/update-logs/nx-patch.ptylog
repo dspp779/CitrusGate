@@ -1,0 +1,10 @@
+^Dnxdl v0.1.3-prerelease1
+nxdl: appid = 2982@2141 (raw: tms_cw)
+  --patch (NGM)
+    manifest     = latest
+    target_path  = GAME
+
+Current (source) manifest hash: c228f557a2394b85ac60a297f3980172
+Latest manifest hash:      c228f557a2394b85ac60a297f3980172
+Target manifest hash:      c228f557a2394b85ac60a297f3980172
+Client is already at the target version — nothing to do.

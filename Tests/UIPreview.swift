@@ -14,7 +14,7 @@ struct UIPreview {
         let defaults = PreviewDefaults(suiteName: "CitrusGate.UIPreview.\(UUID())")!
         for dark in [false, true] {
             app.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            for state in ["games", "games-returning", "welcome", "ready", "launched", "no-env", "update-available", "classic-launched", "accounts-many", "qr", "expired", "accounts", "classic", "update", "minor", "readiness", "classic-copy", "classic-other", "classic-dupe", "update-error", "verifying", "cancelling", "advanced"] {
+            for state in ["games", "games-returning", "welcome", "ready", "launched", "no-env", "update-available", "classic-launched", "accounts-many", "qr", "expired", "accounts", "classic", "update", "minor", "compare", "fallback", "classic-apply", "fresh", "readiness", "classic-copy", "classic-other", "classic-dupe", "update-error", "verifying", "cancelling", "advanced"] {
                 let model = AppModel(defaults: defaults)
                 model.configurePreview(state)
                 if ["update-error", "ready", "launched", "update-available", "classic-launched"].contains(state) {
@@ -25,7 +25,7 @@ struct UIPreview {
                 }
                 let name = "\(state)-\(dark ? "dark" : "light").png"
                 let view: AnyView
-                if ["update", "minor", "verifying", "cancelling"].contains(state) {
+                if AppModel.previewUpdateRoutes[state] != nil {
                     view = AnyView(ClassicDownloadProgressView(model: model))
                 } else if state == "readiness" {
                     view = AnyView(LaunchReadinessView(model: model))
@@ -33,7 +33,7 @@ struct UIPreview {
                 let hosted = NSHostingView(rootView: view
                     .environment(\.colorScheme, dark ? .dark : .light)
                     .background(Color(nsColor: .windowBackgroundColor)))
-                let size = ["update", "minor", "verifying", "cancelling"].contains(state) ? NSSize(width: 460, height: 350)
+                let size = AppModel.previewUpdateRoutes[state] != nil ? NSSize(width: 460, height: 400)
                     : state == "readiness" ? NSSize(width: 440, height: 380) : state == "advanced" ? NSSize(width: 760, height: 720) : NSSize(width: 480, height: 660)
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                     styleMask: [.borderless], backing: .buffered, defer: false)

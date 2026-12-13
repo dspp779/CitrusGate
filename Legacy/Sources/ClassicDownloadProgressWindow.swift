@@ -9,7 +9,7 @@ final class ClassicDownloadProgressWindowController: NSWindowController {
     private let currentFileLabel = NSTextField(wrappingLabelWithString: "")
     private let cancelButton = NSButton(title: "取消更新", target: nil, action: nil)
     private var isCancelling = false
-    private var phase: ClientDownloadPhase = .preparing
+    private var stages = ClientUpdateStages()
 
     init(title: String = "下載新楓之谷：經典版", onCancel: @escaping () -> Void) {
         self.onCancel = onCancel
@@ -52,40 +52,42 @@ final class ClassicDownloadProgressWindowController: NSWindowController {
         guard !isCancelling else { return }
         switch update {
         case let .message(message):
-            var next = NxdlDownloadProgressState()
-            next.phase = phase
-            next.notePhase(message)
-            if next.phase != phase {
-                phase = next.phase
-                clearProgressDetail()
-            }
-            statusLabel.stringValue = message
-            currentFileLabel.stringValue = ""
-            currentFileLabel.isHidden = true
+            stages.noteToolLine(message)
         case let .progress(state):
-            phase = state.phase
-            statusLabel.stringValue = state.statusMessage.isEmpty ? state.phase.rawValue : state.statusMessage
+            stages.noteToolLine(state.statusMessage)
+            stages.noteToolBar(state.overall)
             currentFileLabel.stringValue = state.currentFileNamesText ?? ""
-            currentFileLabel.isHidden = currentFileLabel.stringValue.isEmpty
-            if let overall = state.overall {
-                overallDetailLabel.isHidden = false
-                metaLabel.isHidden = false
-                overallProgress.isIndeterminate = false
-                overallProgress.stopAnimation(nil)
-                overallProgress.doubleValue = overall.fraction * 100
-                let speed = state.isCheckingIntegrity ? "檢查完整性中" : overall.speedText
-                overallDetailLabel.stringValue = "\(overall.downloadedText) / \(overall.totalText)  ·  \(speed)"
-                var details: [String] = []
-                if let elapsed = overall.elapsedText { details.append("已用時間 \(elapsed)") }
-                if !state.isCheckingIntegrity, let remaining = overall.remainingTimeText { details.append("預估剩餘 \(remaining)") }
-                metaLabel.stringValue = details.joined(separator: "  ·  ")
-                metaLabel.isHidden = details.isEmpty
-            } else {
-                // A new verification/synchronization phase has no byte estimate.
-                // Never leave the previous download's 100% or ETA on screen.
-                clearProgressDetail()
-            }
+        case let .stage(event):
+            stages.apply(event)
         }
+        render()
+    }
+
+    /// Shows the current step from the shared stage model. Legacy has no
+    /// strip, so the label names the step and its position on the route.
+    private func render() {
+        var status = "\(stages.currentTitle)（\(stages.currentIndex + 1)/\(stages.slots.count)）：\(stages.detail)"
+        if let notice = stages.notice { status = notice + "\n" + status }
+        statusLabel.stringValue = status
+        let showsFiles = stages.slot == .download || stages.slot == .compare
+        currentFileLabel.isHidden = !showsFiles || currentFileLabel.stringValue.isEmpty
+        guard let progress = stages.progress else {
+            // A new step has no byte estimate yet. Never leave the previous
+            // step's 100% or ETA on screen.
+            clearProgressDetail()
+            return
+        }
+        overallDetailLabel.isHidden = false
+        overallProgress.isIndeterminate = false
+        overallProgress.stopAnimation(nil)
+        overallProgress.doubleValue = progress.fraction * 100
+        let rate = stages.showsRate && !progress.speedText.isEmpty ? "  ·  \(progress.speedText)" : ""
+        overallDetailLabel.stringValue = "\(progress.downloadedText) / \(progress.totalText)\(rate)"
+        var details: [String] = []
+        if let elapsed = progress.elapsedText { details.append("已用時間 \(elapsed)") }
+        if stages.showsRate, let remaining = progress.remainingTimeText { details.append("預估剩餘 \(remaining)") }
+        metaLabel.stringValue = details.joined(separator: "  ·  ")
+        metaLabel.isHidden = details.isEmpty
     }
 
     private func clearProgressDetail() {

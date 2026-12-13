@@ -385,7 +385,7 @@ struct LaunchPadView: View {
                     .disabled(model.isBusy)
                 } else {
                     Button { model.startLogin() } label: {
-                        Label(model.isBusy ? "正在準備登入…" : "產生登入 QR Code", systemImage: "qrcode.viewfinder")
+                        Label(model.isDownloadingGameClient ? "正在更新…" : model.isBusy ? "正在準備登入…" : "產生登入 QR Code", systemImage: "qrcode.viewfinder")
                     }
                     .buttonStyle(CitrusPrimaryButton())
                     .keyboardShortcut(.defaultAction)

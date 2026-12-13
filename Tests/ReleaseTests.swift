@@ -329,20 +329,7 @@ enum ReleaseTests {
         try check(LaunchPreflight.fileProblem(path: exe.path, expectedName: "Maplestory_Classic.exe") != nil, "wrong game's executable")
         try check(LaunchPreflight.fileProblem(path: root.path, expectedName: "MapleStory.exe") != nil, "directory is not executable")
         try check(LaunchPreflight.destinationProblem(root) == nil, "writable destination")
-        let tracker = NxdlProgressTracker()
-        tracker.setStatusMessage("檢查既有檔案")
-        tracker.upsert(NxdlFileProgressInfo(filename: "Base.wz", displayName: "Base.wz", downloadedText: "1 MiB", totalText: "2 MiB", speedText: "1 MiB/s", fraction: 0.5))
-        try check(tracker.state.phase == .downloading, "real download leaves verification phase")
-        var progress = NxdlDownloadProgressState()
-        progress.overall = NxdlProgressBarInfo(downloadedText: "1 GiB", totalText: "1 GiB", speedText: "1 MiB/s", etaText: nil, elapsedText: nil, fraction: 1)
-        progress.notePhase("[progress] minor_patch(V283, total=185472992)")
-        try check(progress.phase == .minorPatch && progress.overall == nil, "reset old 100% progress on minor patch")
-        progress.overall = NxdlProgressBarInfo(downloadedText: "1 GiB", totalText: "1 GiB", speedText: "1 MiB/s", etaText: "ETA 0s", elapsedText: nil, fraction: 1)
-        progress.currentFileNames = ["old-download.wz"]
-        progress.notePhase("[progress] begin_apply(files=978)")
-        try check(progress.phase == .patching && progress.overall == nil && progress.currentFileNames.isEmpty, "apply phase must discard download percent and names")
-        progress.notePhase("正在驗證更新後的遊戲檔案…")
-        try check(progress.phase == .checking && progress.overall == nil, "verification starts with no stale byte total")
+        try testUpdateStages()
         print("ReleaseTests: update routing, migration safety, redaction, preflight and progress regressions passed")
     }
     private static func tryCurrent(_ text: String) -> Bool {
@@ -364,4 +351,149 @@ private final class VerificationURLProtocol: URLProtocol {
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() { }
+}
+
+// MARK: - Update stage strip (docs/superpowers/specs/2026-12-13-update-stage-flow-design.md)
+
+extension ReleaseTests {
+    /// Feeds updates the way AppModel does and records every slot shown.
+    private final class StageRecorder {
+        var stages = ClientUpdateStages()
+        var visited: [ClientUpdateSlot] = [.prepare]
+        var sawProgress: Set<ClientUpdateSlot> = []
+        private var lastStatus = ""
+
+        func feed(_ update: NxdlDownloadUpdate) throws {
+            let before = stages.slot
+            let routeBefore = stages.route
+            switch update {
+            case let .message(text):
+                stages.noteToolLine(text)
+            case let .progress(state):
+                if state.statusMessage != lastStatus { stages.noteToolLine(state.statusMessage); lastStatus = state.statusMessage }
+                stages.noteToolBar(state.overall)
+            case let .stage(event):
+                stages.apply(event)
+            }
+            if stages.route == routeBefore {
+                try check(stages.slot >= before, "slot moved back from \(before) to \(stages.slot)")
+            }
+            try check(stages.slots.contains(stages.slot), "slot \(stages.slot) is not on the route")
+            if visited.last != stages.slot { visited.append(stages.slot) }
+            if stages.progress != nil { sawProgress.insert(stages.slot) }
+        }
+
+        func message(_ text: String) throws { try feed(.message(text)) }
+        func event(_ event: ClientUpdateStageEvent) throws { try feed(.stage(event)) }
+
+        func tool(_ fixture: String) throws {
+            let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+                .appendingPathComponent("Fixtures/update-logs/\(fixture).ptylog")
+            let raw = String(decoding: try Data(contentsOf: url), as: UTF8.self)
+            let parser = NxdlOutputStreamParser()
+            var index = raw.startIndex
+            while index < raw.endIndex {
+                let end = raw.index(index, offsetBy: 4096, limitedBy: raw.endIndex) ?? raw.endIndex
+                for update in parser.ingest(String(raw[index..<end])) { try feed(update) }
+                index = end
+            }
+            for update in parser.finish() { try feed(update) }
+        }
+
+        /// The app's own messages around a transactional run. They contain
+        /// 驗證／套用／下載 and must not move the strip.
+        func transactionalRun(route: ClientUpdateRoute, fixture: String, between: () throws -> Void = {}) throws {
+            try message("正在查詢客戶端大小…")
+            try message("正在建立安全更新副本；完成驗證後才會切換遊戲資料夾。")
+            try event(.route(route, notice: nil))
+            try message("正在執行更新工具…")
+            try event(.toolStarted)
+            try tool(fixture)
+            try between()
+            try event(.appStep(.confirm, "切換前逐檔確認更新副本"))
+            try message("正在驗證更新後的遊戲檔案…")
+            try event(.confirmProgress(done: 40, total: 100))
+            try check(stages.progress?.fraction == 0.4, "final check shows its own progress")
+            try event(.committed)
+            try check(stages.isCommitted, "commit recorded")
+        }
+    }
+
+    static func testUpdateStages() throws {
+        // Spinner-less cmsdl patch bars are the current step's progress.
+        let step = NxdlProgressParser.parseStepProgress("[=====>----------] 1.20 GiB/8.86 GiB (60.00 MiB/s, ETA 2m)")
+        try check(step?.fraction ?? 0 > 0.13 && step?.etaText != nil, "spinner-less step bar parses")
+        try check(NxdlProgressParser.parseStepProgress("    [=====>-----] 1.20 GiB/8.86 GiB (60.00 MiB/s, ETA 2m)    ") != nil,
+                  "cmsdl indents the step bar")
+        try check(NxdlProgressParser.parseStepProgress("  [==>----] 84.00 MiB/586.71 MiB ( 6.88 MiB/s) Data/Base.wz") == nil,
+                  "per-file bar is not a step bar")
+        try check(NxdlProgressParser.parseStepProgress("[=====>---]   1.20 MiB/  8.58 MiB ( 2.99 MiB/s)") == nil,
+                  "bar without ETA is not a step bar")
+
+        // Forward-only, app messages inert, stale bars cannot return.
+        var stages = ClientUpdateStages()
+        try check(stages.slots == [.prepare], "only 準備 before the route is known")
+        stages.apply(.route(.maplePatch, notice: nil))
+        stages.apply(.toolStarted)
+        try check(stages.slot == .download, "R3 starts in 下載")
+        let bar = NxdlProgressBarInfo(downloadedText: "1 GiB", totalText: "8.86 GiB", speedText: "60 MiB/s", etaText: "ETA 2m", elapsedText: nil, fraction: 0.11)
+        stages.noteToolBar(bar)
+        try check(stages.progress == bar, "download shows its bar")
+        stages.noteToolLine("[progress] loading_patch")
+        try check(stages.slot == .apply && stages.progress == nil, "apply starts without the download's bar")
+        stages.noteToolBar(bar)
+        try check(stages.progress == nil, "a stale copy of the last bar does not return")
+        stages.noteToolLine("[progress] begin_download(idx=2, cnt=2, total=1)")
+        try check(stages.slot == .apply && stages.detail == "下載補丁 2/2", "a later patch download stays in 套用")
+        for text in ["正在建立安全更新副本；完成驗證後才會切換遊戲資料夾。", "正在驗證更新後的遊戲檔案…",
+                     "正在套用更新…", "latest version: V284; starting download.", "done: 0 downloaded"] {
+            stages.noteToolLine(text)
+            try check(stages.slot == .apply, "free text must not move the strip: \(text)")
+        }
+        stages.apply(.route(.mapleFullCheck, notice: "差分更新未完成，改為完整檢查；原安裝仍保留。"))
+        try check(stages.slot == .prepare && stages.slots == [.prepare, .compare, .confirm] && stages.notice != nil,
+                  "fallback redraws the strip for the new route, with a notice")
+        stages.apply(.toolStarted)
+        try check(stages.currentTitle == "比對並補齊", "full check runs in 比對並補齊")
+
+        // Every captured route, replayed through the real parser.
+        let r2 = StageRecorder()
+        try r2.transactionalRun(route: .mapleFullCheck, fixture: "cms-full")
+        try check(r2.visited == [.prepare, .compare, .confirm], "R2 slots: \(r2.visited)")
+        try check(r2.sawProgress.contains(.compare), "R2 compare shows a percentage")
+
+        let r3 = StageRecorder()
+        try r3.transactionalRun(route: .maplePatch, fixture: "cms-r3")
+        try check(r3.visited == [.prepare, .download, .apply, .confirm], "R3 slots: \(r3.visited)")
+        try check(r3.sawProgress.isSuperset(of: [.download, .apply]), "R3 patch download and apply show a percentage")
+
+        let r4 = StageRecorder()
+        try r4.transactionalRun(route: .mapleExecutable, fixture: "cms-exeonly") {
+            try check(r4.stages.detail == "主程式保持不變", "R4 says the executable was kept: \(r4.stages.detail)")
+        }
+        try check(r4.visited == [.prepare, .download, .confirm], "R4 slots: \(r4.visited)")
+
+        let r5 = StageRecorder()
+        try r5.transactionalRun(route: .classicPatch, fixture: "nx-r5") {
+            try r5.message("工具遇到未支援的差分指令，正在以相容解碼完成已校驗的補丁…")
+            try r5.event(.appStep(.apply, "相容解碼補丁"))
+            try r5.event(.appStep(.apply, "比對官方完整清單"))
+            try r5.event(.appStep(.apply, "正在補齊新增或變更檔案：Maplestory_Classic_Data/resources.assets"))
+            try r5.message("官方清單同步完成：補齊 16 個檔案、下載 100 個已校驗物件。")
+        }
+        try check(r5.visited == [.prepare, .download, .apply, .confirm], "R5 slots: \(r5.visited)")
+        try check(r5.sawProgress.contains(.download), "R5 patch download shows a percentage")
+
+        let r6 = StageRecorder()
+        try r6.transactionalRun(route: .classicFull, fixture: "nx-full")
+        try check(r6.visited == [.prepare, .download, .confirm], "R6 slots: \(r6.visited)")
+
+        let r1 = StageRecorder()
+        try r1.message("正在查詢客戶端大小…")
+        try r1.event(.route(.freshInstall, notice: nil))
+        try r1.event(.toolStarted)
+        try r1.tool("cms-dl1")
+        try check(r1.visited == [.prepare, .download], "R1 slots: \(r1.visited)")
+        try check(r1.stages.detail == "已下載 10 個檔案", "R1 result: \(r1.stages.detail)")
+    }
 }

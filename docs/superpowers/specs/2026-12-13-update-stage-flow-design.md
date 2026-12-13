@@ -149,17 +149,17 @@ R4's slot is called **主程式**, not 主程式更新, because the run can keep
    - Commit succeeds → 確認並切換 ✓.
 4. **Tool markers that may advance within a tool run.** Only these, matched exactly; nothing else in tool or app text moves the slot.
    - **R3 (cmsdl `--patch`)**, anchored regex on `^\[progress\] name`:
-     - `scanning`, `installing` → no slot change; sub-label "確認補丁路線". They come before the download.
-     - `begin_download` → 下載, sub-label "下載補丁 1/1".
-     - `loading_patch` → 套用. Then sub-steps only: `begin_verify` "檢查原有檔案", `planning` "規劃套用", `begin_apply` "套用補丁", `begin_repair` / `repair_progress` "修復 1 個檔案", `minor_patch` "下載並套用主程式小更新", `purging` "清理舊檔".
+     - `scanning`, `installing` → no slot change; sub-label "確認修補路線". They come before the download.
+     - `begin_download` → 下載, sub-label "下載修補檔 1/1".
+     - `loading_patch` → 套用. Then sub-steps only: `begin_verify` "檢查原有檔案", `planning` "規劃套用", `begin_apply` "套用修補檔", `begin_repair` / `repair_progress` "修復 1 個檔案", `minor_patch` "下載並套用主程式小更新", `purging` "清理舊檔".
      - This order matches the real V282 → V284 run. The repair download and the minor-update download stay in 套用; they are not a return to 下載.
    - **R5 (nxdl `--patch`)**, which has no markers:
-     - The first overall bar → sub-label "下載補丁" (already in 下載 since launch).
-     - `^Done: \d+ patch file\(s\) downloaded` → 套用, sub-label "正在套用補丁" with stripes, because nxdl prints no bar while applying.
+     - The first overall bar → sub-label "下載修補檔" (already in 下載 since launch).
+     - `^Done: \d+ patch file\(s\) downloaded` → 套用, sub-label "正在套用修補檔" with stripes, because nxdl prints no bar while applying.
      - `^Patched: ` ends the tool's part.
      - The app's compatibility decode and fill-in stay in 套用, with sub-steps "相容解碼" and "補齊檔案 12 / 100 個物件".
    - Every other route has one tool slot. The tool's output only updates its bar and sub-label.
-5. **Route change is the one visible restart.** A patch that fails and falls back to full repair (`差分更新未完成，改用完整檔案修復`) switches the route to R2/R6. The strip redraws with the new route's slots, and a notice line reads "差分更新未完成，改為完整檢查；原安裝仍保留。" The strip never silently moves back.
+5. **Route change is the one visible restart.** A patch that fails and falls back to full repair (`差異更新未完成，改用完整檔案修復`) switches the route to R2/R6. The strip redraws with the new route's slots, and a notice line reads "差異更新未完成，改為完整檢查；原安裝仍保留。" The strip never silently moves back.
 
 ### Progress inside a slot
 
@@ -183,7 +183,7 @@ Each check has a fixed slot and outcome. "Stop" means no tool was started or the
 | # | Condition | Where checked | Slot | User sees |
 | --- | --- | --- | --- | --- |
 | C1 | Game folder not writable (today's only check). Volume root gives a vague "無法建立更新鎖定檔" later (0.9.1 known limitation); move that check here. | `LaunchPreflight.destinationProblem` | 準備 | Stop. Specific reason, plus 更換位置… |
-| C2 | Tool binary missing or hash mismatch | `ensureBinary` + `NxdlBinaryIntegrity` | 準備 | Re-download the tool once. If the hash still fails, stop with "下載工具校驗失敗". |
+| C2 | Tool binary missing or hash mismatch | `ensureBinary` + `NxdlBinaryIntegrity` | 準備 | Re-download the tool once. If the hash still fails, stop with "下載工具驗證失敗". |
 | C3 | Update server unreachable (cmsdl exit 100, HTTP failure) | `inspectClient` / `probeTotalSize` | 準備 | Stop: "無法連線至更新伺服器，請稍後重試。" |
 | C4 | Local version newer than server (cmsdl exit 4) | `inspectClient` | 準備 | Stop: "本機版本比伺服器目標新，已停止以避免降版。" |
 | C5 | Target only on QA manifest | `preReleasePlan`, `published in the qa manifest` | 準備 | Stop: "新版本尚未正式發布". Not an error tone. |
@@ -206,7 +206,7 @@ C1 gains the volume-root case and C17 is deferred; the others exist today. This 
 
 Forward-only should absorb all of these. That is reasoning, not a capture.
 
-- A multi-patch chain (`begin_download(idx=1, cnt=2…)`): whether cmsdl downloads all patches before applying, or alternates. If it alternates, 下載 and 套用 repeat; the strip must stay in 套用 and show "下載補丁 2/2" as a sub-step.
+- A multi-patch chain (`begin_download(idx=1, cnt=2…)`): whether cmsdl downloads all patches before applying, or alternates. If it alternates, 下載 and 套用 repeat; the strip must stay in 套用 and show "下載修補檔 2/2" as a sub-step.
 - R5's success path (no unknown opcodes), where nxdl's `Patched:` line ends with 0 failed.
 - R4 when the executable is replaced, not kept.
 - The patch-fail → full-repair route change (rule 5), on either tool.

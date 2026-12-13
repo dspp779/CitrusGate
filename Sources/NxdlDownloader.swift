@@ -110,9 +110,9 @@ enum ClientUpdateRoute: Equatable {
         switch self {
         case .freshInstall: return "正在下載遊戲檔案"
         case .mapleFullCheck: return "比對既有檔案，缺少或損壞的會重新下載"
-        case .maplePatch: return "確認補丁路線"
+        case .maplePatch: return "確認修補路線"
         case .mapleExecutable: return "確認主程式版本"
-        case .classicPatch: return "下載補丁"
+        case .classicPatch: return "下載修補檔"
         case .classicFull: return "重新下載完整遊戲檔案"
         }
     }
@@ -230,16 +230,16 @@ struct ClientUpdateStages: Equatable {
             switch marker {
             case "scanning", "installing":
                 if let current = currentVersion, let latest = latestVersion, current != latest {
-                    step(.download, "確認補丁路線：V\(current) → V\(latest)")
+                    step(.download, "確認修補路線：V\(current) → V\(latest)")
                 } else if let latest = latestVersion {
                     step(.download, "已是 V\(latest)，確認主程式小更新")
                 } else {
-                    step(.download, "確認補丁路線")
+                    step(.download, "確認修補路線")
                 }
             case "begin_download":
                 let index = Self.capture(#"idx=(\d+)"#, line), count = Self.capture(#"cnt=(\d+)"#, line)
-                step(.download, index.map { i in count.map { "下載補丁 \(i)/\($0)" } ?? "下載補丁 \(i)" } ?? "下載補丁")
-            case "loading_patch": step(.apply, "讀取補丁")
+                step(.download, index.map { i in count.map { "下載修補檔 \(i)/\($0)" } ?? "下載修補檔 \(i)" } ?? "下載修補檔")
+            case "loading_patch": step(.apply, "讀取修補檔")
             case "begin_verify":
                 step(.apply, "檢查原有檔案")
                 if let total = Self.capture(#"begin_verify\((\d+)"#, line).flatMap(Int.init), total > 0 {
@@ -247,7 +247,7 @@ struct ClientUpdateStages: Equatable {
                     progress = Self.countBar(0, total)
                 }
             case "planning": step(.apply, "規劃套用")
-            case "begin_apply": step(.apply, "套用補丁")
+            case "begin_apply": step(.apply, "套用修補檔")
             case "begin_repair": step(.apply, "修復損壞的檔案")
             case "repair_progress":
                 if let index = Self.capture(#"repair_progress\((\d+/\d+)"#, line) {
@@ -260,15 +260,15 @@ struct ClientUpdateStages: Equatable {
             }
         case .classicPatch:
             if line.hasPrefix("Client is already at the target version") {
-                step(.download, "已是最新版本，無需下載補丁")
+                step(.download, "已是最新版本，無需下載修補檔")
             } else if let files = Self.capture(#"^Patch manifest loaded: (\d+) file"#, line) {
                 let size = Self.capture(#"\(([\d.]+ [KMGT]?i?B) compressed\)"#, line)
-                step(.download, "下載 \(files) 個補丁" + (size.map { "（\($0)）" } ?? ""))
+                step(.download, "下載 \(files) 個修補檔" + (size.map { "（\($0)）" } ?? ""))
             } else if line.range(of: #"^Done: \d+ patch file\(s\) downloaded"#, options: .regularExpression) != nil {
-                step(.apply, "正在套用補丁")
+                step(.apply, "正在套用修補檔")
             } else if let applied = Self.capture(#"^Patched: (\d+) file\(s\) applied"#, line) {
                 let failed = Self.capture(#"(\d+) failed"#, line).flatMap(Int.init) ?? 0
-                step(.apply, failed > 0 ? "已套用 \(applied) 個補丁，\(failed) 個改用相容解碼" : "已套用 \(applied) 個補丁")
+                step(.apply, failed > 0 ? "已套用 \(applied) 個修補檔，\(failed) 個改用相容解碼" : "已套用 \(applied) 個修補檔")
             }
         case .mapleFullCheck, .mapleExecutable, .freshInstall, .classicFull:
             if let version = Self.capture(#"^latest version: V(\d+)"#, line) {
@@ -315,7 +315,7 @@ struct ClientUpdateStages: Equatable {
             step(.apply, "檢查原有檔案：\(failed) 個需要修復")
         } else if let create = Self.capture(#"^patch plan: (\d+) create"#, line) {
             let rebuild = Self.capture(#"(\d+) rebuild"#, line) ?? "0", delete = Self.capture(#"(\d+) delete"#, line) ?? "0"
-            step(.apply, "讀取補丁：新增 \(create)、更新 \(rebuild)、刪除 \(delete) 個檔案")
+            step(.apply, "讀取修補檔：新增 \(create)、更新 \(rebuild)、刪除 \(delete) 個檔案")
         } else if line.hasPrefix("Update Minor Patch"), line.contains("checking for ExePatch.dat") {
             step(slot, "確認主程式小更新")
         } else if line.hasPrefix("Update Minor Patch"), line.hasSuffix("MapleStory.exe updated.") {
@@ -866,16 +866,16 @@ enum NxdlDownloaderError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case let .binaryDownloadFailed(message):
-            return "無法下載客戶端工具：\(message)"
+            return "無法下載更新工具：\(message)"
         case let .binaryNotExecutable(path):
-            return "客戶端工具無法執行：\(path)"
+            return "更新工具無法執行：\(path)"
         case let .binaryChecksumMismatch(expected, actual):
-            return "客戶端工具校驗失敗（預期 \(expected)，實際 \(actual)）"
+            return "更新工具驗證失敗（預期 \(expected)，實際 \(actual)）"
         case let .processFailed(code, output):
             if output.isEmpty {
-                return "客戶端工具失敗（結束代碼 \(code)）"
+                return "更新工具失敗（結束代碼 \(code)）"
             }
-            return "客戶端工具失敗（結束代碼 \(code)）：\(output)"
+            return "更新工具失敗（結束代碼 \(code)）：\(output)"
         case let .pathNormalizeFailed(message):
             return "無法還原下載檔案路徑：\(message)"
         case let .incompleteUpdate(message): return message
@@ -1402,7 +1402,7 @@ final class NxdlDownloader {
                 return
             } catch let error as NxdlDownloaderError {
                 if case .binaryChecksumMismatch = error {
-                    log("快取的 \(config.binaryFileName) 校驗失敗，將重新下載：\(error.localizedDescription)")
+                    log("快取的 \(config.binaryFileName) 驗證失敗，將重新下載：\(error.localizedDescription)")
                     try? fileManager.removeItem(at: url)
                     // Fall through to download.
                 } else {
@@ -1480,7 +1480,7 @@ final class NxdlDownloader {
             return
         }
 
-        onUpdate(.message("正在查詢客戶端大小…"))
+        onUpdate(.message("正在查詢用戶端大小…"))
         onUpdate(.stage(.appStep(.prepare, "查詢遊戲檔案大小")))
 
         let stdoutPipe = Pipe()
@@ -1518,7 +1518,7 @@ final class NxdlDownloader {
             if process.terminationStatus != 0 {
                 let cleaned = NxdlProgressParser.stripANSI(stderrText.isEmpty ? stdoutText : stderrText)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
-                let detail = cleaned.isEmpty ? "無法取得客戶端大小" : "無法取得客戶端大小：\(cleaned)"
+                let detail = cleaned.isEmpty ? "無法取得用戶端大小" : "無法取得用戶端大小：\(cleaned)"
                 completion(.failure(NxdlDownloaderError.processFailed(process.terminationStatus, detail)))
                 return
             }
@@ -1528,7 +1528,7 @@ final class NxdlDownloader {
             else {
                 completion(.failure(NxdlDownloaderError.processFailed(
                     process.terminationStatus,
-                    "無法取得客戶端大小（找不到 JSON）"
+                    "無法取得用戶端大小（找不到 JSON）"
                 )))
                 return
             }
@@ -1555,7 +1555,7 @@ final class NxdlDownloader {
             return
         }
 
-        onUpdate(.message("正在查詢客戶端檔案清單…"))
+        onUpdate(.message("正在查詢用戶端檔案清單…"))
 
         let stdoutPipe = Pipe()
         let stderrPipe = stdoutPipe
@@ -1592,7 +1592,7 @@ final class NxdlDownloader {
             if process.terminationStatus != 0 {
                 let cleaned = NxdlProgressParser.stripANSI(stderrText.isEmpty ? stdoutText : stderrText)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
-                let detail = cleaned.isEmpty ? "無法取得客戶端檔案清單" : "無法取得客戶端檔案清單：\(cleaned)"
+                let detail = cleaned.isEmpty ? "無法取得用戶端檔案清單" : "無法取得用戶端檔案清單：\(cleaned)"
                 completion(.failure(NxdlDownloaderError.processFailed(process.terminationStatus, detail)))
                 return
             }
@@ -1684,7 +1684,7 @@ final class NxdlDownloader {
                         onUpdate(.stage(.committed))
                         if config == .nxdlClassic {
                             self.processLock.lock()
-                            self.completionSummary = "經典版檔案校驗完成，已安全切換至目標版本。"
+                            self.completionSummary = "經典版檔案驗證完成，已安全切換至目標版本。"
                             self.processLock.unlock()
                         }
                         completion(.success(()))
@@ -1706,8 +1706,8 @@ final class NxdlDownloader {
                         if config == .nxdlClassic, let failure = error as? NxdlDownloaderError,
                            case let .processFailed(_, detail) = failure, detail.contains("unknown patch opcode") {
                             do {
-                                onUpdate(.message("工具遇到未支援的差分指令，正在以相容解碼完成已校驗的補丁…"))
-                                onUpdate(.stage(.appStep(.apply, "相容解碼補丁")))
+                                onUpdate(.message("工具遇到未支援的差異指令，正在以相容解碼完成已驗證的修補檔…"))
+                                onUpdate(.stage(.appStep(.apply, "以相容方式解碼修補檔")))
                                 try self.completeClassicCompatibility(transaction: transaction, checkCancelled: check)
                                 finish(.success(()))
                                 return
@@ -1724,9 +1724,9 @@ final class NxdlDownloader {
                         // Missing routes and damaged old input can be recovered
                         // by the tools' authenticated full-file download. Keep
                         // it inside the private copy as well.
-                        onUpdate(.message("差分更新未完成，改用完整檔案修復；原安裝仍保留。\(patchError.localizedDescription)"))
+                        onUpdate(.message("差異更新未完成，改用完整檔案修復；原安裝仍保留。\(patchError.localizedDescription)"))
                         onUpdate(.stage(.route(config == .cmsdlMapleStory ? .mapleFullCheck : .classicFull,
-                                               notice: "差分更新未完成，改為完整檢查；原安裝仍保留。")))
+                                               notice: "差異更新未完成，改為完整檢查；原安裝仍保留。")))
                         do {
                             try prepareFullRepair()
                             self.runDownload(config: config, binary: binary, destination: transaction.working,
@@ -1869,7 +1869,7 @@ final class NxdlDownloader {
                   ordered.enumerated().allSatisfy({ $0.offset == $0.element.0 }),
                   (try patch.resourceValues(forKeys: [.fileSizeKey])).fileSize == patchSize,
                   try Self.updateDigest(patch, sha1: true, chunkSize: chunkSize, checkCancelled: checkCancelled).lowercased() == ordered.map({ $0.1 }).joined().lowercased() else {
-                throw NxdlDownloaderError.incompleteUpdate("相容補丁未通過官方物件雜湊校驗。")
+                throw NxdlDownloaderError.incompleteUpdate("相容解碼的修補檔未通過官方物件雜湊驗證。")
             }
             let original = transaction.destination.appendingPathComponent(relative)
             let output = transaction.working.appendingPathComponent(relative)
@@ -1882,7 +1882,7 @@ final class NxdlDownloader {
             try fileManager.removeItem(at: patch)
             applied += 1
         }
-        guard applied > 0 else { throw NxdlDownloaderError.incompleteUpdate("沒有可安全續接的差分指令。") }
+        guard applied > 0 else { throw NxdlDownloaderError.incompleteUpdate("沒有可安全續接的差異指令。") }
         try target.write(to: transaction.working.appendingPathComponent("2982.manifest.hash"), atomically: true, encoding: .utf8)
     }
 
@@ -1904,7 +1904,7 @@ final class NxdlDownloader {
                 onUpdate(.stage(.count(done: done, total: total,
                     detail: fixing.map { "補齊新增或變更檔案：\($0)" } ?? "比對官方完整清單")))
             })
-        onUpdate(.message("官方清單同步完成：補齊 \(result.files) 個檔案、下載 \(result.objects) 個已校驗物件。"))
+        onUpdate(.message("官方清單同步完成：補齊 \(result.files) 個檔案、下載 \(result.objects) 個已驗證物件。"))
         onUpdate(.stage(.appStep(.apply, result.files > 0 ? "已補齊 \(result.files) 個新增或變更檔案" : "官方清單比對完成，沒有缺少的檔案")))
         try hash.write(to: transaction.working.appendingPathComponent("2982.manifest.hash"), atomically: true, encoding: .utf8)
     }
@@ -2095,12 +2095,12 @@ final class NxdlDownloader {
 
     private static func downloadStatusMessage(for config: GameClientToolConfig) -> String {
         if config == .nxdlClassic {
-            return "正在下載新楓之谷：經典版客戶端…"
+            return "正在下載新楓之谷：經典版用戶端…"
         }
         if config == .cmsdlMapleStory {
-            return "正在下載新楓之谷客戶端…"
+            return "正在下載新楓之谷用戶端…"
         }
-        return "正在下載遊戲客戶端…"
+        return "正在下載遊戲用戶端…"
     }
 
     /// Returns the longest UTF-8 prefix of `buffer`, leaving incomplete trailing

@@ -230,7 +230,7 @@ final class AppModel: ObservableObject {
             gameClientDownloadTitle = route == .classicPatch ? "更新新楓之谷：經典版" : "更新新楓之谷"
             isDownloadingGameClient = true
             var stages = ClientUpdateStages()
-            stages.apply(.route(route, notice: state == "fallback" ? "差分更新未完成，改為完整檢查；原安裝仍保留。" : nil))
+            stages.apply(.route(route, notice: state == "fallback" ? "差異更新未完成，改為完整檢查；原安裝仍保留。" : nil))
             stages.apply(.toolStarted)
             let bar = NxdlProgressBarInfo(downloadedText: "3.72 GiB", totalText: "8.86 GiB", speedText: "61.30 MiB/s",
                                           etaText: "ETA 1m 26s", elapsedText: nil, fraction: 0.42)
@@ -302,7 +302,7 @@ final class AppModel: ObservableObject {
             previewEnvironmentOverride = true
             launchEnvironment = LaunchEnvironmentSummary(route: .defaultApplication)
             classicUpdateStatus = .updateAvailable
-            clientUpdateDetail = "可套用補丁更新至最新版本，約需下載 312 MB。"
+            clientUpdateDetail = "可套用修補檔更新至最新版本，約需下載 312 MB。"
         } else if state == "readiness" {
             readinessItems = [LaunchReadinessItem(title: "遊戲主程式", detail: "請選擇 MapleStory.exe。", isReady: false),
                               LaunchReadinessItem(title: "啟動環境", detail: "請安裝 Cyder，或設定 .exe 的預設開啟程式。", isReady: false)]
@@ -479,7 +479,7 @@ final class AppModel: ObservableObject {
                     let result = try await client.pollQRLogin()
                     switch result {
                     case .confirmed:
-                        statusMessage = "掃碼成功，正在交換登入 Cookie…"
+                        statusMessage = "掃描成功，正在交換登入 Cookie…"
                         isBusy = true
                         try await client.completeQRLogin()
                         let loadedAccounts = try await client.fetchAccounts(for: game)
@@ -1474,7 +1474,7 @@ final class AppModel: ObservableObject {
                 if !isDeepUpdate && installed { self.classicUpdateStages.apply(.appStep(.prepare, "檢查目前版本")) }
                 let plan = !isDeepUpdate && installed
                     ? try await self.nxdlDownloader.inspectClient(config: config, destination: destination)
-                    : ClientUpdatePlan.fullDownload("下載並驗證客戶端檔案。")
+                    : ClientUpdatePlan.fullDownload("下載並驗證用戶端檔案。")
                 try Task.checkCancellation()
                 self.clientUpdateDetail = plan.detail
                 // Reserve a private replacement tree, application scratch files,

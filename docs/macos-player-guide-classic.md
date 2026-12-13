@@ -17,7 +17,7 @@ App 內顯示名稱為「楓之谷：經典版」。新楓之谷（非經典）�
 | --- | --- |
 | CitrusGate（本專案 Modern 版 macOS 13+，或 Legacy 版 macOS 10.12+） | 選擇經典版主程式、開啟網頁登入、接收 `NexonPlug://` 並啟動 |
 | [Cyder](https://github.com/dspp779/CyderBits/releases/latest) | 以 `open -n … --args …` 開啟 `Maplestory_Classic.exe` |
-| 經典版主程式 `Maplestory_Classic.exe` | 遊戲客戶端（可手動準備，或用 App 內「下載經典版客戶端」） |
+| 經典版主程式 `Maplestory_Classic.exe` | 遊戲用戶端（可手動準備，或用 App 內「下載經典版用戶端」） |
 | Beanfun 帳號 | 在官方網頁登入 |
 
 Cyder 下載：<https://github.com/dspp779/CyderBits/releases/latest>
@@ -120,7 +120,7 @@ Cyder 下載：<https://github.com/dspp779/CyderBits/releases/latest>
 
 ## 免責
 
-- 本流程使用 [Cyder 正式版](https://github.com/dspp779/CyderBits/releases/latest) 等相容層執行 Windows 版客戶端，可能違反遊戲服務條款，也有帳號風險。
+- 本流程使用 [Cyder 正式版](https://github.com/dspp779/CyderBits/releases/latest) 等相容層執行 Windows 版用戶端，可能違反遊戲服務條款，也有帳號風險。
 - 北美官方 MapleStory Launcher 與 Cyder 新楓之谷分支（oem25／CrossOver 25）**不能**用來開經典版（缺 `EventWriteEx` 等）。
 - Nexon、遊戲橘子、Beanfun 皆未為此 macOS 玩法提供官方支援。
 - `NexonPlug` 參數與登入相關資料屬敏感資訊，請勿貼到公開頻道或提交到任何版本庫。

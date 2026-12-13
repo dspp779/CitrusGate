@@ -215,7 +215,7 @@ struct ContentView: View {
                     }
                     .buttonStyle(.plain)
                     .onHover { hoveredGameID = $0 ? game.id : nil }
-                    .accessibilityLabel("\(game.name)，\(game.authFlow == .webNexonPlug ? "網頁登入" : "Gama Play 掃碼登入")")
+                    .accessibilityLabel("\(game.name)，\(game.authFlow == .webNexonPlug ? "網頁登入" : "Gama Play 掃描登入")")
                 }
             }
         }
@@ -266,7 +266,7 @@ struct ContentView: View {
                 Image(systemName: "qrcode.viewfinder")
                     .font(.system(size: 56, weight: .light))
                     .foregroundStyle(CitrusTheme.accent)
-                Text("使用 Gama Play 掃碼登入")
+                Text("使用 Gama Play 掃描登入")
                     .font(.title3.bold())
                 if model.isDownloadingGameClient {
                     HStack(spacing: 10) {

@@ -407,7 +407,7 @@ extension ReleaseTests {
         /// The app's own messages around a transactional run. They contain
         /// 驗證／套用／下載 and must not move the strip.
         func transactionalRun(route: ClientUpdateRoute, fixture: String, between: () throws -> Void = {}) throws {
-            try message("正在查詢客戶端大小…")
+            try message("正在查詢用戶端大小…")
             try message("正在建立安全更新副本；完成驗證後才會切換遊戲資料夾。")
             try event(.route(route, notice: nil))
             try message("正在執行更新工具…")
@@ -448,13 +448,13 @@ extension ReleaseTests {
         stages.noteToolBar(bar)
         try check(stages.progress == nil, "a stale copy of the last bar does not return")
         stages.noteToolLine("[progress] begin_download(idx=2, cnt=2, total=1)")
-        try check(stages.slot == .apply && stages.detail == "下載補丁 2/2", "a later patch download stays in 套用")
+        try check(stages.slot == .apply && stages.detail == "下載修補檔 2/2", "a later patch download stays in 套用")
         for text in ["正在建立安全更新副本；完成驗證後才會切換遊戲資料夾。", "正在驗證更新後的遊戲檔案…",
                      "正在套用更新…", "latest version: V284; starting download.", "done: 0 downloaded"] {
             stages.noteToolLine(text)
             try check(stages.slot == .apply, "free text must not move the strip: \(text)")
         }
-        stages.apply(.route(.mapleFullCheck, notice: "差分更新未完成，改為完整檢查；原安裝仍保留。"))
+        stages.apply(.route(.mapleFullCheck, notice: "差異更新未完成，改為完整檢查；原安裝仍保留。"))
         try check(stages.slot == .prepare && stages.slots == [.prepare, .compare, .confirm] && stages.notice != nil,
                   "fallback redraws the strip for the new route, with a notice")
         stages.apply(.toolStarted)
@@ -471,7 +471,7 @@ extension ReleaseTests {
         try r3.transactionalRun(route: .maplePatch, fixture: "cms-r3")
         try check(r3.visited == [.prepare, .download, .apply, .confirm], "R3 slots: \(r3.visited)")
         try check(r3.sawProgress.isSuperset(of: [.download, .apply]), "R3 patch download and apply show a percentage")
-        for label in ["確認補丁路線：V282 → V284", "下載補丁 1/1", "讀取補丁：新增 84、更新 986、刪除 2 個檔案",
+        for label in ["確認修補路線：V282 → V284", "下載修補檔 1/1", "讀取修補檔：新增 84、更新 986、刪除 2 個檔案",
                       "檢查原有檔案：1 個需要修復", "修復損壞的檔案 1/1：ResMan.dll", "主程式小更新已套用", "已更新至 V284"] {
             try check(r3.details.contains(label), "R3 shows \(label): \(r3.details)")
         }
@@ -485,19 +485,19 @@ extension ReleaseTests {
 
         let r5 = StageRecorder()
         try r5.transactionalRun(route: .classicPatch, fixture: "nx-r5") {
-            try r5.message("工具遇到未支援的差分指令，正在以相容解碼完成已校驗的補丁…")
-            try r5.event(.appStep(.apply, "相容解碼補丁"))
+            try r5.message("工具遇到未支援的差異指令，正在以相容解碼完成已驗證的修補檔…")
+            try r5.event(.appStep(.apply, "以相容方式解碼修補檔"))
             try r5.event(.appStep(.apply, "比對官方完整清單"))
             try r5.event(.appStep(.apply, "正在補齊新增或變更檔案：Maplestory_Classic_Data/resources.assets"))
-            try r5.message("官方清單同步完成：補齊 16 個檔案、下載 100 個已校驗物件。")
+            try r5.message("官方清單同步完成：補齊 16 個檔案、下載 100 個已驗證物件。")
         }
         try check(r5.visited == [.prepare, .download, .apply, .confirm], "R5 slots: \(r5.visited)")
-        try check(r5.details.contains("下載 39 個補丁（205.29 MiB）"), "R5 names the patch count and size")
-        try check(r5.details.contains("已套用 28 個補丁，11 個改用相容解碼"), "R5 reports the decode fallback")
+        try check(r5.details.contains("下載 39 個修補檔（205.29 MiB）"), "R5 names the patch count and size")
+        try check(r5.details.contains("已套用 28 個修補檔，11 個改用相容解碼"), "R5 reports the decode fallback")
 
         let current = StageRecorder()
         try current.transactionalRun(route: .classicPatch, fixture: "nx-patch")
-        try check(current.details.contains("已是最新版本，無需下載補丁"), "R5 says when there is nothing to download")
+        try check(current.details.contains("已是最新版本，無需下載修補檔"), "R5 says when there is nothing to download")
 
         // Fill-in counts files and keeps its bar across files.
         var fill = ClientUpdateStages()
@@ -515,7 +515,7 @@ extension ReleaseTests {
         try check(r6.details.contains("下載 173 個檔案（3.19 GiB）"), "R6 names the file count and size")
 
         let r1 = StageRecorder()
-        try r1.message("正在查詢客戶端大小…")
+        try r1.message("正在查詢用戶端大小…")
         try r1.event(.route(.freshInstall, notice: nil))
         try r1.event(.toolStarted)
         try r1.tool("cms-dl1")

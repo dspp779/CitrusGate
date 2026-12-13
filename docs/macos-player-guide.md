@@ -163,7 +163,7 @@ wine --bottle maplestory \
 
 ## 步驟 3：取得並確認新楓之谷主程式
 
-1. **方式 A（App 內下載，建議）** — 在 CitrusGate 選「新楓之谷」，按「下載新楓之谷客戶端」，選擇目的地資料夾（建議 `~/Documents/gamania Games/MapleStory`）。App 會先檢查磁碟空間，再透過 [cmsdl](https://github.com/HikariCalyx/cmsdl) 下載並自動設定 `MapleStory.exe` 路徑。整合細節見 [`docs/cmsdl-maplestory-download.md`](cmsdl-maplestory-download.md)。
+1. **方式 A（App 內下載，建議）** — 在 CitrusGate 選「新楓之谷」，按「下載新楓之谷用戶端」，選擇目的地資料夾（建議 `~/Documents/gamania Games/MapleStory`）。App 會先檢查磁碟空間，再透過 [cmsdl](https://github.com/HikariCalyx/cmsdl) 下載並自動設定 `MapleStory.exe` 路徑。整合細節見 [`docs/cmsdl-maplestory-download.md`](cmsdl-maplestory-download.md)。
 2. **方式 B（手動）** — 使用[官方主程式下載](https://maplestory.beanfun.com/download)，解壓／安裝到好找的資料夾（例如 `~/Documents/gamania Games/MapleStory`）。
 3. 若改用橘子遊戲管理器安裝：登入 Beanfun／選擇**新楓之谷**，把遊戲目錄設到文件底下（詳見上方可收合的步驟 2）。
 4. 確認存在：
@@ -186,7 +186,7 @@ ls "$HOME/Documents/gamania Games/MapleStory/MapleStory.exe"
 2. 若系統提示「無法驗證開發者」，到「系統設定 → 隱私權與安全性」允許開啟，或對 App 按右鍵 → 打開。（公證過的 Developer ID 建置通常可直接開。）
 3. 開啟 App（預設為**一般模式**）：
 
-   **選擇遊戲** — 點「新楓之谷」，第一次會要求指定 `MapleStory.exe`（若尚未安裝，可先按「下載新楓之谷客戶端」）：
+   **選擇遊戲** — 點「新楓之谷」，第一次會要求指定 `MapleStory.exe`（若尚未安裝，可先按「下載新楓之谷用戶端」）：
 
    <img src="screenshots/citrusgate-1-home.png" alt="選擇遊戲" width="480">
 
@@ -302,7 +302,7 @@ Bottle
 
 ## 免責
 
-- 本流程使用北美 MapleStory Launcher 內建 Wine（CrossOver 25／Wine 10）及／或 [Cyder 新楓之谷分支](https://github.com/dspp779/CyderBits/releases/tag/v0.7.0-maplestory)（oem25）執行 Windows 版新楓之谷客戶端，可能違反遊戲服務條款，也有帳號風險。
+- 本流程使用北美 MapleStory Launcher 內建 Wine（CrossOver 25／Wine 10）及／或 [Cyder 新楓之谷分支](https://github.com/dspp779/CyderBits/releases/tag/v0.7.0-maplestory)（oem25）執行 Windows 版新楓之谷用戶端，可能違反遊戲服務條款，也有帳號風險。
 - **Cyder 正式版**不能跑新楓之谷；**北美 Launcher 與 Cyder 新楓之谷分支都不能開經典版**（缺 `EventWriteEx` 等），見[經典版教學](macos-player-guide-classic.md)。
 - Nexon、遊戲橘子、Beanfun 皆未為此 macOS 玩法提供官方支援。
 - OTP、Cookie、帳號 ID 屬敏感資料，請勿貼到公開頻道或提交到任何版本庫。

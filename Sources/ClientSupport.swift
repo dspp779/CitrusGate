@@ -61,7 +61,7 @@ enum TMSExecutablePolicy {
 enum NGMDeltaCompatibility {
     static func apply(source: URL, patch: URL, output: URL, expectedSize: UInt64,
                       checkCancelled: () throws -> Void) throws {
-        guard #available(macOS 10.15.4, *) else { throw NxdlDownloaderError.incompleteUpdate("差分相容處理需要較新的 macOS。") }
+        guard #available(macOS 10.15.4, *) else { throw NxdlDownloaderError.incompleteUpdate("差異檔相容處理需要較新的 macOS。") }
         let input = try FileHandle(forReadingFrom: source)
         let delta = try FileHandle(forReadingFrom: patch)
         defer { input.closeFile(); delta.closeFile() }
@@ -78,11 +78,11 @@ enum NGMDeltaCompatibility {
         var written: UInt64 = 0
         func integer(_ bytes: Int) throws -> UInt64 {
             let data = try delta.read(upToCount: bytes) ?? Data()
-            guard data.count == bytes else { throw NxdlDownloaderError.incompleteUpdate("差分指令不完整；原安裝仍保留。") }
+            guard data.count == bytes else { throw NxdlDownloaderError.incompleteUpdate("差異指令不完整；原安裝仍保留。") }
             return data.enumerated().reduce(UInt64(0)) { $0 | UInt64($1.element) << ($1.offset * 8) }
         }
         func copy(_ handle: FileHandle, count: UInt64) throws {
-            guard count <= expectedSize - written else { throw NxdlDownloaderError.incompleteUpdate("差分輸出超出官方清單大小。") }
+            guard count <= expectedSize - written else { throw NxdlDownloaderError.incompleteUpdate("差異輸出超出官方清單大小。") }
             var remaining = count
             while remaining > 0 {
                 try checkCancelled()
@@ -92,7 +92,7 @@ enum NGMDeltaCompatibility {
                     try target.write(contentsOf: data)
                     return data.count
                 }
-                guard copied == count else { throw NxdlDownloaderError.incompleteUpdate("差分來源資料不完整。") }
+                guard copied == count else { throw NxdlDownloaderError.incompleteUpdate("差異來源資料不完整。") }
                 remaining -= UInt64(copied); written += UInt64(copied)
             }
         }
@@ -117,18 +117,18 @@ enum NGMDeltaCompatibility {
                 let count = try integer(opcode == 0x40 ? 1 : opcode == 0x44 ? 2 : 4)
                 try copy(delta, count: count)
                 continue
-            default: throw NxdlDownloaderError.incompleteUpdate(String(format: "尚未支援差分指令 0x%02x；原安裝仍保留。", opcode))
+            default: throw NxdlDownloaderError.incompleteUpdate(String(format: "尚未支援差異指令 0x%02x；原安裝仍保留。", opcode))
             }
             if let widths {
                 let offset = try integer(widths.0), count = try integer(widths.1)
                 guard offset <= sourceSize, count <= sourceSize - offset else {
-                    throw NxdlDownloaderError.incompleteUpdate("差分指令超出原檔案範圍。")
+                    throw NxdlDownloaderError.incompleteUpdate("差異指令超出原檔案範圍。")
                 }
                 input.seek(toFileOffset: offset)
                 try copy(input, count: count)
             }
         }
-        guard written == expectedSize else { throw NxdlDownloaderError.incompleteUpdate("差分結果大小與官方清單不符。") }
+        guard written == expectedSize else { throw NxdlDownloaderError.incompleteUpdate("差異結果大小與官方清單不符。") }
         complete = true
     }
 }
@@ -501,13 +501,13 @@ enum ClientUpdateInspection {
             throw ClientCheckError.invalidJSON
         }
         guard let local = classicMarker(in: directory) else {
-            return .fullDownload("舊安裝沒有可靠的版本紀錄，請下載以建立可供後續差分更新的紀錄。")
+            return .fullDownload("舊安裝沒有可靠的版本紀錄，請下載以建立可供後續差異更新的紀錄。")
         }
         // nxdl writes the marker only after successful completion. Interrupted
         // patch data must be resumed before claiming the install is current.
         let interrupted = FileManager.default.fileExists(atPath: directory.appendingPathComponent("patchdata").path)
         return ClientUpdatePlan(operation: .patch, isCurrent: local == remote && !interrupted,
-            detail: local == remote && !interrupted ? "版本紀錄與伺服器一致；可另外執行完整下載。" : "可使用經典版差分更新。",
+            detail: local == remote && !interrupted ? "版本紀錄與伺服器一致；可另外執行完整下載。" : "可使用經典版差異更新。",
             downloadBytes: nil, temporaryBytes: nil)
     }
 
@@ -521,7 +521,7 @@ enum ClientUpdateInspection {
         }
         switch exitCode {
         case 1, 2, 3:
-            let reason = exitCode == 1 ? "沒有適用的補丁路線" : exitCode == 2 ? "補丁下載量大於完整客戶端" : "無法辨識本機版本"
+            let reason = exitCode == 1 ? "沒有適用的修補路線" : exitCode == 2 ? "修補檔下載量大於完整用戶端" : "無法辨識本機版本"
             return .fullDownload(reason + "，改以完整檔案檢查與下載處理。")
         case 4:
             throw NxdlDownloaderError.processFailed(exitCode, "本機版本比伺服器目標新，已停止以避免降版。")
@@ -552,7 +552,7 @@ enum ClientUpdateInspection {
         }
         let bytes = sizes.reduce(UInt64(0)) { DiskSpaceGate.reserve(total: $0, patch: $1) }
         return ClientUpdatePlan(operation: .patch, isCurrent: currentAndComplete,
-            detail: currentAndComplete ? "主版本一致；仍可重新檢查小更新與遊戲檔案。" : "V\(current) → V\(target)" + (minor ? "，包含主程式小更新" : "，使用差分更新"),
+            detail: currentAndComplete ? "主版本一致；仍可重新檢查小更新與遊戲檔案。" : "V\(current) → V\(target)" + (minor ? "，包含主程式小更新" : "，使用差異更新"),
             downloadBytes: bytes > 0 ? bytes : nil, temporaryBytes: nil)
     }
 

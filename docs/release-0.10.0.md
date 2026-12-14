@@ -1,6 +1,6 @@
-# 0.10.0 候選版驗證紀錄
+# 0.10.0 發布與驗證紀錄
 
-日期：2026-12-11（Asia/Taipei）；build 33
+日期：2026-12-11（Asia/Taipei）；build 33；2026-12-14 正式發布
 
 本版範圍：更名為 CitrusGate、一般模式介面改版、NexonPlug 連結檢查、深色模式按鈕對比。
 
@@ -26,7 +26,7 @@
 
 Modern 支援 macOS 13 以上、Apple Silicon／Intel；Legacy 支援 macOS 10.12 以上、Intel，並包含更名與連結檢查，但沿用原本介面。內建下載工具需要 macOS 11 以上。
 
-本段為待發布文案，不表示已建立 GitHub release。
+已於 2026-12-14 發布為 GitHub release [v0.10.0](https://github.com/dspp779/CitrusGate/releases/tag/v0.10.0)（tag 指向 main `5c811b2`）。
 
 ## 發布檔名
 
@@ -50,7 +50,19 @@ Modern 支援 macOS 13 以上、Apple Silicon／Intel；Legacy 支援 macOS 10.1
 
 - 2026-12-14 修正主程式小更新重複提示：ReleaseTests 新增主程式狀態（未套用／已套用／下載未完成／遊戲檔案非最新）與檢查結果測試；以作者實機安裝（V284，主程式已更新）唯讀比對官方清單，確認判定為「已套用」。
 
-發布前待辦：`./build.sh --release`、`./build-legacy.sh --release` 之 Developer ID 簽章、Apple 公證與 `./scripts/verify-release.sh` 驗證；建立 ZIP 與 `SHA256SUMS.txt`。
+## 正式建置與發布
+
+- 2026-12-14 以 `0286354`（與 main `5c811b2` 內容相同）執行 `./build.sh --release`、`./build-legacy.sh --release`：兩版皆以 Developer ID 簽章、通過 Apple 公證並附加公證票證，版本為 0.10.0 build 33。
+- `./scripts/verify-release.sh`：兩版的 Developer ID 簽章、公證票證與 Gatekeeper 檢查皆通過；解壓 ZIP 後的 App 也通過 Gatekeeper 檢查。
+- 發布檔與 SHA-256：
+
+  | 檔案 | SHA-256 |
+  | --- | --- |
+  | `CitrusGate-0.10.0-macOS.zip` | `9f71e289f43bb44d9c22544f07504e8ecf5e935ed7f01e76dee30487397e1d69` |
+  | `CitrusGate-Legacy-0.10.0-macOS.zip` | `6d8ce7337b15a0b55de0eaa4b50442fb4f6065f777552d1824c9acbb452bfefd` |
+
+- 從 GitHub release 重新下載兩個 ZIP，與 `SHA256SUMS.txt` 比對一致。
+- 尚未在乾淨的使用者環境，以正式 ZIP 實際跑過一次更新流程。
 
 ## 已知限制
 

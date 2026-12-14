@@ -29,6 +29,30 @@ enum TMSExecutablePolicy {
         return try NxdlBinaryIntegrity.sha256Hex(ofFileAt: exe.path).lowercased() != pristine.lowercased()
     }
 
+    /// Whether a same-version minor patch (ExePatch.dat) is already in the
+    /// executable. cmsdl's `--upgrade-path-check` lists a published minor
+    /// patch without looking at the local EXE, so the check asks here.
+    enum MinorPatchState: Equatable {
+        /// Current base data and an EXE that differs from the pristine
+        /// manifest copy: the game or an earlier update already patched it.
+        case applied
+        /// Current base data and the pristine EXE: opening the game applies it.
+        case pending
+    }
+
+    /// nil when the answer is unclear (stale base data, missing or invalid
+    /// EXE, unfinished download); the check then keeps offering the update.
+    static func minorPatchState(in directory: URL, manifest: [String: Any]) throws -> MinorPatchState? {
+        guard try hasCurrentBase(in: directory, manifest: manifest),
+              let files = manifest["files"] as? [[String: Any]],
+              let entry = files.first(where: { normalized($0["path"] as? String) == "maplestory.exe" }),
+              let pristine = entry["sha256"] as? String else { return nil }
+        let exe = directory.appendingPathComponent("MapleStory.exe")
+        guard !FileManager.default.fileExists(atPath: exe.path + ".cmsdl"),
+              isPortableExecutable(exe) else { return nil }
+        return try NxdlBinaryIntegrity.sha256Hex(ofFileAt: exe.path).lowercased() == pristine.lowercased() ? .pending : .applied
+    }
+
     private static func normalized(_ path: String?) -> String {
         (path ?? "").replacingOccurrences(of: "\\", with: "/").lowercased()
     }
@@ -511,7 +535,8 @@ enum ClientUpdateInspection {
             downloadBytes: nil, temporaryBytes: nil)
     }
 
-    static func cmsdl(exitCode: Int32, output: String, production: Int? = nil) throws -> ClientUpdatePlan {
+    static func cmsdl(exitCode: Int32, output: String, production: Int? = nil,
+                      minorPatch: TMSExecutablePolicy.MinorPatchState? = nil) throws -> ClientUpdatePlan {
         if exitCode == 0 || exitCode == 1,
            let current = capture(#"(?m)^current version:\s+(\d+)"#, output).flatMap(Int.init),
            let target = capture(#"(?m)^target version:\s+(\d+)"#, output).flatMap(Int.init),
@@ -539,6 +564,12 @@ enum ClientUpdateInspection {
             throw NxdlDownloaderError.processFailed(-1, "無法辨識更新路線；未更動遊戲檔案。")
         }
         let minor = output.contains("minor patch:")
+        if current == target, count == 0, minor, let minorPatch {
+            return ClientUpdatePlan(operation: .patch, isCurrent: true,
+                detail: minorPatch == .applied ? "已是最新版本 V\(current)，主程式小更新已套用。"
+                    : "遊戲檔案已是最新 V\(current)；開啟遊戲即可完成主程式小更新。",
+                downloadBytes: nil, temporaryBytes: nil)
+        }
         let currentAndComplete = current == target && count == 0 && !minor
         let sizes = output.components(separatedBy: .newlines).filter {
             $0.hasPrefix("patches needed:") || $0.hasPrefix("minor patch:")

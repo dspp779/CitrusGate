@@ -1249,7 +1249,13 @@ final class NxdlDownloader {
                             let info = try? self.fetchUpdateJSON(URL(string: "https://maplestory-download.beanfun.com/maplestory/productInfo.json")!,
                                 checkCancelled: { if self.currentEpoch != epoch { throw NxdlDownloaderError.cancelled } })
                             let production = (info?["version"] as? String).flatMap { ClientUpdateInspection.capture(#"(\d+)"#, $0) }.flatMap(Int.init)
-                            completion(.success(try ClientUpdateInspection.cmsdl(exitCode: process.terminationStatus, output: output, production: production)))
+                            // Only for the production version cmsdl reports
+                            // as installed: its manifest names the pristine EXE.
+                            let installed = ClientUpdateInspection.capture(#"(?m)^current version:\s+(\d+)"#, output).flatMap(Int.init)
+                            let minorPatch = output.contains("minor patch:") && installed != nil && installed == production
+                                ? info.flatMap { try? TMSExecutablePolicy.minorPatchState(in: destination, manifest: $0) } : nil
+                            completion(.success(try ClientUpdateInspection.cmsdl(exitCode: process.terminationStatus, output: output,
+                                                                                 production: production, minorPatch: minorPatch)))
                         } else {
                             guard process.terminationStatus == 0, let json = Self.extractJSONObjectText(from: output) else {
                                 throw NxdlDownloaderError.processFailed(process.terminationStatus, output)

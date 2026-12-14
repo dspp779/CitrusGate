@@ -2,7 +2,7 @@
 
 專為 macOS 設計的非官方 Beanfun 遊戲登入工具。本專案原名 Beanfun OTP，現已更名為 CitrusGate；App 識別碼不變，既有設定與 NexonPlug 連結會沿用。升級後請刪除舊的「Beanfun OTP.app」，避免兩個同識別碼的 App 並存。透過 Gama Play 掃描 QR Code，即可安全取得 OTP 並自動啟動遊戲。零外部套件依賴（無需 Python、Node.js 或 Homebrew）。
 
-## 0.10.0 候選版改進
+## 0.10.0 改進
 
 - 更名為 CitrusGate；App 識別碼不變，設定與 NexonPlug 連結沿用。升級後請刪除舊的「Beanfun OTP.app」／「Beanfun OTP Legacy.app」。
 - 一般模式全新介面：記住上次的遊戲、啟動前檢查卡片、每秒倒數的 QR Code（到期可原地重新產生）、單鍵啟動並可改選 Cyder／預設 App／GGM。

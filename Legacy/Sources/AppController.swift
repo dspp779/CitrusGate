@@ -865,6 +865,13 @@ final class AppController: NSViewController, NSTableViewDataSource, NSTableViewD
         func proceed(_ plan: ClientUpdatePlan) {
             guard self.gameClientDownloadID == downloadID else { return }
             guard !self.downloadCancellationRequested else { fail(NxdlDownloaderError.cancelled); return }
+            // Same answer as the modern app's check: nothing to download.
+            // A full repair stays available through the deep update.
+            if plan.isCurrent && !isDeepUpdate {
+                self.finishGameClientDownload()
+                self.statusLabel.stringValue = plan.detail
+                return
+            }
             self.nxdlDownloader.probeTotalSize(config: config, onUpdate: { update in
                 DispatchQueue.main.async {
                     guard self.gameClientDownloadID == downloadID, !self.downloadCancellationRequested else { return }

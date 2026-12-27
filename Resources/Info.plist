@@ -40,6 +40,14 @@
 				<string>NexonPlug</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Beanfun Web Launch</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>gamaniagames</string>
+			</array>
+		</dict>
 	</array>
 </dict>
 </plist>

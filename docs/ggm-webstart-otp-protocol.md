@@ -144,12 +144,22 @@ Table 7: "df1468ace0357b92"
 
 ---
 
-## 6. 兩種 macOS 啟動路徑（CitrusGate 測試版）
+## 6. macOS 啟動路徑（CitrusGate）
 
 | 路徑 | 說明 | 指令範例 |
 |------|------|----------|
 | **A. 原生 OTP** | 本 App 離線解密 `Data` → POST v2 → DES 解 OTP → Cyder 正式版開 `MapleStory.exe` | `open -n -b local.cyder.app /path/MapleStory.exe --args ...` |
-| **B. Scheme 啟動** | 本 App 組 `gamaniagames://` → `open` 交給已註冊 handler（Cyder） | `open -n 'gamaniagames://Region=...&&&&SN=...&&&&Cmd=06006&&&&Data=...'` |
+| **B. Scheme 啟動** | 本 App 組 `gamaniagames://` → 指定交給 Cyder（不經系統 handler，避免連結繞回 CitrusGate） | `open -n -b local.cyder.app 'gamaniagames://Region=...&&&&SN=...&&&&Cmd=06006&&&&Data=...'` |
+
+| **C. 網頁啟動** | Beanfun 網頁開啟 `gamaniagames://` → 本 App 接收、離線解密 `Data` → POST v2 → 開 `MapleStory.exe` | 由瀏覽器觸發（Modern 版，需先在 App 內設為處理程式） |
+
+路徑 C 的限制：
+
+- 只接受 `Cmd=06004`／`06006`，且 `ServiceCode`／`ServiceRegion` 必須是新楓之谷（`610074`／`T9`）。
+- 遊戲帳號取自解密後的 `ServiceAccount`。**尚未以真實連結確認此欄位一定存在**；缺少時會拒絕啟動，log 只列出欄位名稱。
+- 使用者同意前不會兌換票券：若 macOS 自行把連結交給 CitrusGate，會先詢問。
+- App 執行期間同一個 `SN` 只兌換一次，OTP 請求不會自動重試。
+- log 不記錄完整連結、`Data`、`LaunchTicket`、帳號或 OTP。
 
 路徑 B 不需要指定 `GGMWebStart.exe`；Cyder 收到 scheme 後自行處理 OTP 與啟動。
 

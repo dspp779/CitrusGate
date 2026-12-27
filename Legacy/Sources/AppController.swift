@@ -1203,6 +1203,10 @@ final class AppController: NSViewController, NSTableViewDataSource, NSTableViewD
 
     @objc private func handleGGMScheme() {
         guard selectedGame?.id == GameDefinition.mapleStory.id else { return }
+        guard CyderInstallation.isOfficialCyderInstalled() else {
+            showError(BeanfunError.rejected("請先安裝 Cyder 正式版。"))
+            return
+        }
         guard let account = currentAccountForGGM() else { return }
         setGGMBusy(true)
         statusLabel.stringValue = "正在準備 \(account.displayName) 的 gamaniagames://…"

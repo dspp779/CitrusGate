@@ -620,7 +620,7 @@ enum DiagnosticRedactor {
             (#"(?i)(?:nexonplug|gamaniagames|beanfun|ggmwebstart)://[^\s<>\"']+"#, "[啟動連結已遮蔽]"),
             (#"(?i)(\b(?:args|arguments|passarg)\s*=).*"#, "$1[redacted]"),
             (#"(?i)(\b(?:authorization|set-cookie|cookie)\s*[:=]).*"#, "$1 [redacted]"),
-            (#"(?i)([\"']?(?:bfWebToken|WebToken|SecretCode|OTP|password|access_token|session_key|verification_token|Data)[\"']?\s*[:=]\s*)(?:[\"'][^\"']*[\"']|[^\s&;,]+)"#, "$1[redacted]"),
+            (#"(?i)([\"']?(?:bfWebToken|WebToken|SecretCode|LaunchTicket|ServiceAccount|OTP|password|access_token|session_key|verification_token|Data)[\"']?\s*[:=]\s*)(?:[\"'][^\"']*[\"']|[^\s&;,]+)"#, "$1[redacted]"),
             (#"(?i)([?&](?:token|web_token|webtoken|secretcode|otp|data|session_key|verification_token)=)[^&#\s]+"#, "$1[redacted]")
         ]
         for (pattern, replacement) in rules {

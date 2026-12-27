@@ -28,6 +28,7 @@ final class AppModel: ObservableObject {
     private static let executablePathPrefix = "ExecutablePath."
     private static let advancedLaunchCommandStyleKey = "AdvancedLaunchCommandStyle"
     private static let ggmWebStartPathKey = "GGMWebStartPath"
+    private static let ggmWebLaunchAcceptedKey = "GGMWebLaunchAccepted"
     private static let lastGameIDKey = "LastGameID"
     private static let officialNexonPlugAppPath =
         "/Library/Application Support/Nexon/Plug/NexonPlug.app"
@@ -117,6 +118,17 @@ final class AppModel: ObservableObject {
     @Published private(set) var classicUpdateStatus: ClassicUpdateStatus = .none
     @Published private(set) var isNexonPlugHandler = false
     @Published private(set) var nexonPlugLink = NexonPlugLinkCheck.linkedPlaceholder
+    /// Who receives `gamaniagames://` links from the Beanfun page.
+    @Published private(set) var ggmWebLink = NexonPlugLinkCheck(state: .unregistered, otherCopies: [])
+    /// Another app that can take `gamaniagames://` back, when one is installed.
+    @Published private(set) var ggmWebLinkAlternative: URL?
+    /// The user agreed that CitrusGate starts games from web links. Being the
+    /// system handler does not imply it: macOS can pick any app that declares it.
+    @Published private(set) var ggmWebLaunchAccepted = false {
+        didSet { defaults.set(ggmWebLaunchAccepted, forKey: Self.ggmWebLaunchAcceptedKey) }
+    }
+    /// Replaceable so tests never open a dialog. Gets the other app's name.
+    var askGGMWebLaunch: (String?) -> GGMWebLaunchChoice = AppModel.showGGMWebLaunchAlert
 
     @Published private(set) var clientUpdateDetail = ""
     @Published private(set) var readinessItems: [LaunchReadinessItem] = []
@@ -134,9 +146,11 @@ final class AppModel: ObservableObject {
     // instead of handling (and launching) it twice.
     private var lastHandledURLString: String?
     private var lastHandledURLDate: Date?
+    private var ggmWebLinkGate = GGMWebLinkGate()
+    private var isHandlingGGMWebLink = false
     private static let duplicateURLWindow: TimeInterval = 2
-    /// Set when a NexonPlug URL arrives during cold-start; cleared only by process exit.
-    private(set) var quitAfterSuccessfulClassicLaunch = false
+    /// Set when a web launch link arrives during cold-start; cleared only by process exit.
+    private(set) var quitAfterSuccessfulWebLaunch = false
     private var loginTask: Task<Void, Never>?
     private var otpTask: Task<Void, Never>?
     private var otpCountdownTask: Task<Void, Never>?
@@ -164,6 +178,7 @@ final class AppModel: ObservableObject {
         self.defaults = defaults
         selectedGameID = nil
         lastGameID = defaults.string(forKey: Self.lastGameIDKey)
+        ggmWebLaunchAccepted = defaults.bool(forKey: Self.ggmWebLaunchAcceptedKey)
         executablePath = ""
         let storedGGMPath = defaults.string(forKey: Self.ggmWebStartPathKey) ?? ""
         ggmWebStartPath = BeanfunWebStartOTP.resolvedWebStartPath(stored: storedGGMPath)
@@ -284,6 +299,14 @@ final class AppModel: ObservableObject {
                 launchUIPhase = .launched
                 launchStatusText = "已啟動新楓之谷"
             }
+        } else if state == "web-link" || state == "web-linked" {
+            previewLinkOverride = true
+            previewEnvironmentOverride = true
+            launchEnvironment = LaunchEnvironmentSummary(route: .cyder)
+            classicUpdateStatus = .upToDate
+            ggmWebLink = NexonPlugLinkCheck(state: state == "web-linked" ? .linked : .otherApp(name: "Cyder"), otherCopies: [])
+            ggmWebLinkAlternative = URL(fileURLWithPath: "/Applications/Cyder.app")
+            ggmWebLaunchAccepted = state == "web-linked"
         } else if state == "classic-launched" {
             previewEnvironmentOverride = true
             launchEnvironment = LaunchEnvironmentSummary(route: .cyder)
@@ -776,10 +799,14 @@ final class AppModel: ObservableObject {
         launchSelectedAccount()
     }
 
-    /// Fetch launch ticket then `open gamaniagames://…` (system scheme handler).
+    /// Fetch launch ticket then hand `gamaniagames://…` to Cyder.
     func launchSelectedAccountViaGGMScheme() {
         guard selectedGame?.id == GameDefinition.mapleStory.id else {
             errorMessage = "gamaniagames 啟動僅支援新楓之谷"
+            return
+        }
+        guard CyderInstallation.isOfficialCyderInstalled() else {
+            errorMessage = "請先安裝 Cyder 正式版。"
             return
         }
         pendingLaunchKind = .ggmSchemeViaCyder
@@ -1193,14 +1220,96 @@ final class AppModel: ObservableObject {
         #if UI_PREVIEW
         if previewLinkOverride { return }
         #endif
-        let probe = URL(string: "\(Self.nexonPlugScheme)://check")!
+        nexonPlugLink = linkCheck(scheme: Self.nexonPlugScheme)
+        isNexonPlugHandler = nexonPlugLink.isLinked
+    }
+
+    func refreshGGMWebLinkStatus() {
+        #if UI_PREVIEW
+        if previewLinkOverride { return }
+        #endif
+        ggmWebLink = linkCheck(scheme: GGMWebLink.scheme)
+        let probe = URL(string: "\(GGMWebLink.scheme)://check")!
+        let others = NSWorkspace.shared.urlsForApplications(toOpen: probe).filter {
+            Bundle(url: $0)?.bundleIdentifier != Self.beanfunOTPBundleID
+        }
+        ggmWebLinkAlternative = others.first {
+            Bundle(url: $0)?.bundleIdentifier == OpenLauncher.cyderBundleIdentifier
+        } ?? others.first
+    }
+
+    var ggmWebLinkAlternativeName: String? {
+        ggmWebLinkAlternative.map(Self.applicationName)
+    }
+
+    /// Only ever called from a button: CitrusGate never takes the link by itself.
+    func claimGGMWebLink() {
+        guard !ggmWebLink.isLinked else {
+            ggmWebLaunchAccepted = true
+            statusMessage = GGMWebLinkCopy.detail(ggmWebLink, accepted: true)
+            return
+        }
+        setGGMWebLinkHandler(Bundle.main.bundleURL, accepted: true)
+    }
+
+    func giveBackGGMWebLink() {
+        guard let url = ggmWebLinkAlternative else { return }
+        setGGMWebLinkHandler(url, accepted: false)
+    }
+
+    private static func showGGMWebLaunchAlert(alternative: String?) -> GGMWebLaunchChoice {
+        let alert = NSAlert()
+        alert.messageText = "要由 CitrusGate 從 Beanfun 網頁啟動遊戲嗎？"
+        alert.informativeText = "macOS 將網頁的啟動連結交給了 CitrusGate。同意後，之後的啟動連結也會由 CitrusGate 處理；可隨時在新楓之谷的啟動前檢查中更改。"
+        alert.addButton(withTitle: "由 CitrusGate 啟動")
+        if let alternative { alert.addButton(withTitle: "交還給 \(alternative)") }
+        alert.addButton(withTitle: "取消")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .handleHere
+        case .alertSecondButtonReturn where alternative != nil: return .giveBack
+        default: return .cancel
+        }
+    }
+
+    /// Passes an unused link on to the app that gets the scheme back.
+    private func forwardGGMWebLink(_ url: URL, to appURL: URL) {
+        NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, error in
+            guard error != nil else { return }
+            Task { @MainActor in self?.errorMessage = "無法將啟動連結交給其他 App，請回到 Beanfun 網頁再按一次啟動。" }
+        }
+    }
+
+    private func setGGMWebLinkHandler(_ appURL: URL, accepted: Bool) {
+        NSWorkspace.shared.setDefaultApplication(
+            at: appURL,
+            toOpenURLsWithScheme: GGMWebLink.scheme
+        ) { [weak self] error in
+            Task { @MainActor in
+                guard let self else { return }
+                self.refreshGGMWebLinkStatus()
+                if let error {
+                    self.errorMessage = "設定網頁啟動連結失敗：\(error.localizedDescription)"
+                    return
+                }
+                self.ggmWebLaunchAccepted = accepted
+                self.statusMessage = GGMWebLinkCopy.detail(self.ggmWebLink, accepted: accepted)
+            }
+        }
+    }
+
+    private static func applicationName(_ url: URL) -> String {
+        let name = FileManager.default.displayName(atPath: url.path)
+        return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
+    }
+
+    private func linkCheck(scheme: String) -> NexonPlugLinkCheck {
+        let probe = URL(string: "\(scheme)://check")!
         let handlerURL = NSWorkspace.shared.urlForApplication(toOpen: probe)
         let handlerBundle = handlerURL.flatMap { Bundle(url: $0) }
-        let handlerName = handlerURL.map { FileManager.default.displayName(atPath: $0.path) }
-            .map { $0.hasSuffix(".app") ? String($0.dropLast(4)) : $0 }
+        let handlerName = handlerURL.map(Self.applicationName)
         let selfURL = Bundle.main.bundleURL
         let readOnly = (try? selfURL.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly ?? false
-        nexonPlugLink = NexonPlugLinkCheck.evaluate(
+        return NexonPlugLinkCheck.evaluate(
             handlerBundleID: handlerBundle?.bundleIdentifier,
             handlerURL: handlerURL,
             handlerName: handlerName,
@@ -1209,7 +1318,6 @@ final class AppModel: ObservableObject {
             selfOnReadOnlyVolume: readOnly,
             sameIDCopies: NSWorkspace.shared.urlsForApplications(withBundleIdentifier: Self.beanfunOTPBundleID)
         )
-        isNexonPlugHandler = nexonPlugLink.isLinked
     }
 
     func revealInFinder(_ urls: [URL]) {
@@ -1553,6 +1661,7 @@ final class AppModel: ObservableObject {
             LaunchReadinessItem(title: "Cyder", detail: cyder != nil ? "已找到此遊戲的 Cyder 版本" : "未找到此遊戲的 Cyder 版本，請依安裝說明設定。", isReady: cyder != nil)
         ]
         if game.id == GameDefinition.mapleStory.id {
+            refreshGGMWebLinkStatus()
             let oemReady = NSWorkspace.shared.urlForApplication(withBundleIdentifier: OpenLauncher.cyderMapleStoryOEMBundleIdentifier) != nil
             readinessItems.append(LaunchReadinessItem(title: "Cyder 新楓之谷分支（選用）", detail: oemReady ? "可供進階模式使用" : "未安裝不影響 Cyder 正式版的啟動方式。", isReady: oemReady))
             let wineReady = FileManager.default.isExecutableFile(atPath: MapleStoryWineLauncher.wineExecutableURL().path)
@@ -1577,7 +1686,11 @@ final class AppModel: ObservableObject {
 
     func handleOpenedURL(_ url: URL, fromColdStart: Bool = false) {
         if fromColdStart {
-            quitAfterSuccessfulClassicLaunch = true
+            quitAfterSuccessfulWebLaunch = true
+        }
+        if GGMWebLink.handles(url) {
+            handleGGMWebLink(url)
+            return
         }
         let urlString = url.absoluteString
         let now = Date()
@@ -1598,6 +1711,166 @@ final class AppModel: ObservableObject {
         } else {
             forwardNexonPlug(url)
         }
+    }
+
+    /// Beanfun page → `gamaniagames://` → OTP → MapleStory.exe, without Games
+    /// Manager. Everything that can fail locally is checked before the ticket is
+    /// used, because a used ticket cannot be sent again. Nothing here may log the
+    /// link, `Data`, the ticket, the account ID or the OTP.
+    private func handleGGMWebLink(_ url: URL) {
+        // The same delivery can arrive twice (delegate and onOpenURL), also while
+        // the file picker below is open. The window restarts when handling ends.
+        let urlString = url.absoluteString
+        if isHandlingGGMWebLink || (urlString == lastHandledURLString
+            && lastHandledURLDate.map { Date().timeIntervalSince($0) < Self.duplicateURLWindow } == true) {
+            appendLog("忽略重複遞送的網頁啟動連結")
+            return
+        }
+        isHandlingGGMWebLink = true
+        defer {
+            isHandlingGGMWebLink = false
+            lastHandledURLString = urlString
+            lastHandledURLDate = Date()
+        }
+        appendLog("收到 Beanfun 網頁啟動連結")
+
+        let parsed = Result { try GGMWebLink.parse(urlString) }
+        if case .success(let link) = parsed, ggmWebLinkGate.isUsed(link.sn) {
+            appendLog("忽略已使用過的網頁啟動連結")
+            if !isBusy { statusMessage = "這個啟動連結已經用過了，請重新整理 Beanfun 網頁再啟動。" }
+            return
+        }
+        guard !isDownloadingGameClient else {
+            errorMessage = "更新期間暫不啟動遊戲；完成後請回到 Beanfun 網頁重新啟動。"
+            return
+        }
+        guard !isBusy else {
+            errorMessage = "CitrusGate 正在處理其他操作，請稍後再從 Beanfun 網頁啟動。"
+            return
+        }
+        if !ggmWebLaunchAccepted {
+            refreshGGMWebLinkStatus()
+            switch askGGMWebLaunch(ggmWebLinkAlternativeName) {
+            case .handleHere:
+                ggmWebLaunchAccepted = true
+            case .giveBack:
+                guard let other = ggmWebLinkAlternative else { return }
+                giveBackGGMWebLink()
+                forwardGGMWebLink(url, to: other)
+                return
+            case .cancel:
+                statusMessage = "已取消"
+                return
+            }
+        }
+        let link: GGMWebLink
+        do {
+            link = try parsed.get()
+        } catch {
+            appendLog("網頁啟動連結無法使用：\((error as? GGMWebLinkError)?.logDescription ?? "未知錯誤")")
+            errorMessage = error.localizedDescription
+            return
+        }
+
+        let game = GameDefinition.mapleStory
+        if selectedGameID != game.id {
+            selectGame(game, autoPickExecutable: false)
+        } else if screen == .games {
+            screen = .welcome
+        }
+        if LaunchPreflight.fileProblem(path: normalizedExecutablePath, expectedName: game.executableName) != nil {
+            chooseExecutable()
+        }
+        let path = normalizedExecutablePath
+        if let problem = LaunchPreflight.fileProblem(path: path, expectedName: game.executableName) {
+            errorMessage = problem
+            return
+        }
+        refreshLaunchReadiness()
+        guard let route = launchEnvironment.route else {
+            errorMessage = launchEnvironment.detail
+            return
+        }
+        do {
+            try clearQuarantineIfNeeded(at: path)
+        } catch {
+            failWebLaunch(error.localizedDescription, logged: "無法解除 quarantine")
+            return
+        }
+
+        guard ggmWebLinkGate.markUsed(link.sn) else { return }
+        redeemAndLaunch(link, game: game, path: path, launcher: route == .cyder ? .cyder : .defaultApplication)
+    }
+
+    private func redeemAndLaunch(_ link: GGMWebLink, game: GameDefinition, path: String, launcher: OpenLauncher) {
+        otpTask?.cancel()
+        otpCountdownTask?.cancel()
+        client.includeSecrets = false
+        errorMessage = nil
+        launchedAccountID = nil
+        isBusy = true
+        beginLaunchUI()
+        statusMessage = "已收到網頁啟動連結，正在取得 OTP…"
+        otpTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let result = try await client.fetchOTPV2(
+                    launchTicket: link.launchTicket, schemeSN: link.sn, accountID: link.accountID, game: game
+                )
+                try Task.checkCancellation()
+                statusMessage = "正在開啟\(game.name)…"
+                openWebLaunchedGame(game, path: path, launcher: launcher, arguments: game.openArguments(
+                    executablePath: path, accountID: link.accountID, otp: result.value, launcher: launcher
+                ))
+            } catch {
+                guard !Task.isCancelled else { return }
+                failWebLaunch("無法取得 OTP：\(error.localizedDescription)", logged: "無法取得 OTP")
+            }
+        }
+    }
+
+    private func openWebLaunchedGame(_ game: GameDefinition, path: String, launcher: OpenLauncher, arguments: [String]) {
+        let process = Process()
+        let standardError = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        process.arguments = arguments
+        process.standardError = standardError
+        process.terminationHandler = { [weak self] process in
+            let errorData = standardError.fileHandleForReading.readDataToEndOfFile()
+            let errorText = String(data: errorData, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            Task { @MainActor in
+                guard let self else { return }
+                guard process.terminationStatus == 0 else {
+                    let code = "open 結束代碼 \(process.terminationStatus)"
+                    self.failWebLaunch("無法開啟\(game.name)：\(errorText.isEmpty ? code : errorText)", logged: code)
+                    return
+                }
+                self.isBusy = false
+                self.statusMessage = "已從網頁啟動\(game.name)"
+                self.markLaunchSucceeded()
+                self.launchStatusText = "已從網頁啟動\(game.name)"
+                self.appendLog("網頁啟動完成：launcher=\(launcher)，game=\(game.serviceKey)，executable=\(path)")
+                if self.quitAfterSuccessfulWebLaunch {
+                    NSApp.terminate(nil)
+                }
+            }
+        }
+        do {
+            try process.run()
+        } catch {
+            failWebLaunch("無法開啟\(game.name)：\(error.localizedDescription)", logged: "open 無法執行")
+        }
+    }
+
+    /// Not `present(_:)`: that can treat a rejected ticket as an expired QR login
+    /// and discard a session this launch never used.
+    private func failWebLaunch(_ message: String, logged: String) {
+        isBusy = false
+        markLaunchFailed()
+        statusMessage = "網頁啟動失敗"
+        errorMessage = message + "\n請重新整理 Beanfun 網頁，再按一次啟動。"
+        appendLog("網頁啟動失敗：\(logged)")
     }
 
     private func handleClassicNexonPlug(_ parsed: NexonPlugURLParser.Parsed) {
@@ -1692,7 +1965,7 @@ final class AppModel: ObservableObject {
                     self.markLaunchSucceeded()
                     self.launchStatusText = "已開啟新楓之谷：經典版"
                     self.appendLog("執行 open -n：classic executable=\(path) launcher=\(launcherLabel) args=\(passargTokens.joined(separator: " "))")
-                    if self.quitAfterSuccessfulClassicLaunch {
+                    if self.quitAfterSuccessfulWebLaunch {
                         NSApp.terminate(nil)
                     }
                 } else {

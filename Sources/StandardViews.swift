@@ -369,7 +369,7 @@ struct LaunchPadView: View {
                 .padding(.top, 16)
                 .padding(.bottom, 8)
             }
-            if isClassic && !model.launchStatusText.isEmpty {
+            if !model.launchStatusText.isEmpty {
                 LaunchToast(text: model.launchStatusText, launched: model.launchUIPhase == .launched)
                     .padding(.horizontal, StandardLayout.gutter)
                     .padding(.top, 10)
@@ -400,7 +400,7 @@ struct LaunchPadView: View {
 
     private var showsStatus: Bool {
         if model.isBusy || model.isDownloadingGameClient { return true }
-        if isClassic && !model.launchStatusText.isEmpty { return false }
+        if !model.launchStatusText.isEmpty { return false }
         return openingStatus != nil && model.statusMessage != openingStatus
     }
 
@@ -409,6 +409,7 @@ struct LaunchPadView: View {
         if supportsClientUpdates { rows.append(versionRow) }
         if isClassic { rows.append(linkRow) }
         rows.append(environmentRow)
+        if game?.id == GameDefinition.mapleStory.id { rows.append(webLinkRow) }
         return rows
     }
 
@@ -500,6 +501,23 @@ struct LaunchPadView: View {
             }
             .controlSize(.small).disabled(model.isBusy))
         )
+    }
+
+    /// Optional, so it never counts as something that needs attention.
+    private var webLinkRow: ReadinessRow {
+        let check = model.ggmWebLink
+        let accepted = model.ggmWebLaunchAccepted
+        let active = GGMWebLinkCopy.isActive(check, accepted: accepted)
+        var trailing: (title: String, action: () -> Void)?
+        if !controlsDisabled {
+            if let claim = GGMWebLinkCopy.claimTitle(check, accepted: accepted) {
+                trailing = (claim, { model.claimGGMWebLink() })
+            } else if active, let name = model.ggmWebLinkAlternativeName {
+                trailing = ("交還給 \(name)", { model.giveBackGGMWebLink() })
+            }
+        }
+        return ReadinessRow(state: active ? .ok : .pending, title: "網頁啟動（選用）",
+                            detail: GGMWebLinkCopy.detail(check, accepted: accepted), trailing: trailing)
     }
 
     private var environmentRow: ReadinessRow {

@@ -307,7 +307,7 @@ enum BeanfunWebStartOTP {
     }
 
     static func openSchemeArguments(uri: String) -> [String] {
-        ["-n", uri]
+        ["-n", "-b", OpenLauncher.cyderBundleIdentifier, uri]
     }
 
     static func cyderOpenCommand(
@@ -320,7 +320,8 @@ enum BeanfunWebStartOTP {
     }
 
     static func schemeOpenCommand(uri: String) -> String {
-        "open -n \(LaunchCommandBuilder.shellQuote(uri))"
+        "open -n -b \(LaunchCommandBuilder.shellQuote(OpenLauncher.cyderBundleIdentifier)) "
+            + LaunchCommandBuilder.shellQuote(uri)
     }
 
     static func supportServiceCodes(from html: String) -> [String] {

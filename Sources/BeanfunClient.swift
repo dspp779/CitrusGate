@@ -75,9 +75,10 @@ enum BeanfunWebStartOTP {
         )
     }
 
-    /// Open `gamaniagames://…` via the system-registered URL scheme handler.
+    /// Hand `gamaniagames://…` to Cyder by name. CitrusGate may itself be the
+    /// registered handler, so opening the bare link could send it back here.
     static func openSchemeArguments(uri: String) -> [String] {
-        ["-n", uri]
+        ["-n", "-b", OpenLauncher.cyderBundleIdentifier, uri]
     }
 
     static func cyderOpenCommand(
@@ -90,7 +91,8 @@ enum BeanfunWebStartOTP {
     }
 
     static func schemeOpenCommand(uri: String) -> String {
-        "open -n \(LaunchCommandBuilder.shellQuote(uri))"
+        "open -n -b \(LaunchCommandBuilder.shellQuote(OpenLauncher.cyderBundleIdentifier)) "
+            + LaunchCommandBuilder.shellQuote(uri)
     }
 
     static func supportServiceCodes(from html: String) -> [String] {
@@ -701,10 +703,11 @@ final class BeanfunClient {
             guard let launch = session.launch else {
                 throw BeanfunError.parse("step2 沒有 m_objData，無法以 otp_v2 取得 OTP")
             }
+            log("[OTP 5/6] 離線解密 Data 並 POST get_webstart_otp_v2.ashx")
             return try await fetchOTPV2(
-                launchData: launch.data,
+                launchTicket: try GGMDataParam.launchTicket(from: launch.data),
                 schemeSN: launch.sn,
-                account: account,
+                accountID: account.id,
                 game: game
             )
         }
@@ -914,14 +917,14 @@ final class BeanfunClient {
         log("  LongPolling 已開始；主流程繼續")
     }
 
-    private func fetchOTPV2(
-        launchData: String,
+    /// Exchanges a one-time ticket for the OTP. Needs no Beanfun session, so a
+    /// ticket from the web page works without logging in here. Never retry it.
+    func fetchOTPV2(
+        launchTicket: String,
         schemeSN: String,
-        account: GameAccount,
+        accountID: String,
         game: GameDefinition
     ) async throws -> OTPResult {
-        log("[OTP 5/6] 離線解密 Data 並 POST get_webstart_otp_v2.ashx")
-        let launchTicket = try GGMDataParam.launchTicket(from: launchData)
         let manifest = manifestProvider()
         secret("  LaunchTicket=\(launchTicket)")
         secret("  otp_v2 SN=\(schemeSN)")
@@ -967,7 +970,7 @@ final class BeanfunClient {
 
         log("[OTP 6/6] DES-ECB 解密")
         let otp = try GGMDataParam.decryptOTPEnvelope(envelope)
-        let commandLine = game.commandLine(accountID: account.id, otp: otp)
+        let commandLine = game.commandLine(accountID: accountID, otp: otp)
         log("  OTP 解密成功：\(otp.count) 字元")
         secret("  OTP=\(otp)")
         return OTPResult(value: otp, retrievedAt: Date(), commandLine: commandLine)

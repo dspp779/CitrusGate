@@ -81,17 +81,27 @@ struct BeanfunOTPApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel()
 
+    /// SwiftUI delivers links while holding its update lock. Handling one can show
+    /// a modal dialog, which must not run under that lock, so wait for the next
+    /// run loop pass. (A main-queue block would stall the queue during the dialog.)
+    private func open(_ urls: [URL], fromColdStart cold: Bool) {
+        RunLoop.main.perform {
+            MainActor.assumeIsolated {
+                urls.forEach { model.handleOpenedURL($0, fromColdStart: cold) }
+            }
+        }
+    }
+
     var body: some Scene {
         Window("CitrusGate", id: "main") {
             ContentView(model: model)
                 .onAppear {
                     appDelegate.onOpenURLs = { [appDelegate] urls in
-                        let cold = appDelegate.isWithinColdStartURLWindow
-                        urls.forEach { model.handleOpenedURL($0, fromColdStart: cold) }
+                        open(urls, fromColdStart: appDelegate.isWithinColdStartURLWindow)
                     }
                 }
                 .onOpenURL { url in
-                    model.handleOpenedURL(url, fromColdStart: appDelegate.isWithinColdStartURLWindow)
+                    open([url], fromColdStart: appDelegate.isWithinColdStartURLWindow)
                 }
         }
         .windowStyle(.hiddenTitleBar)

@@ -15,7 +15,9 @@ final class GGMManifestUpdater {
         self.manifestURL = manifestURL
         self.session = session
         self.store = store
-        self.log = log
+        // URLSession calls back on its own queue, but the log ends up in published
+        // UI state. Writing that off the main thread can deadlock with SwiftUI.
+        self.log = { message in DispatchQueue.main.async { log(message) } }
     }
 
     func refreshIfNeeded(current: GGMManifest, completion: @escaping (GGMManifest) -> Void) {

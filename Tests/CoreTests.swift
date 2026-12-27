@@ -50,6 +50,7 @@ enum CoreTests {
         try testGGMManifestStoreRoundTrip()
         try testGGMManifestStoreCacheFolderName()
         try testGGMManifestJSONSerializationRoundTrip()
+        try testGGMManifestUpdaterLogsOnMainThread()
         try testGGMWebStartPathResolution()
         try testGGMDecryptLaunchData()
         try testGGMWebLinkValid()
@@ -58,7 +59,7 @@ enum CoreTests {
         try testGGMSchemeTargetsCyder()
         try MainActor.assumeIsolated { try testGGMWebLinkEntryPoint() }
         try ReleaseTests.run()
-        print("CoreTests: 53 tests passed")
+        print("CoreTests: 54 tests passed")
     }
 
 
@@ -1284,6 +1285,22 @@ enum CoreTests {
             dir.path.hasPrefix(root.path),
             "legacy cache must live under the injected app-support root"
         )
+    }
+
+    private static func testGGMManifestUpdaterLogsOnMainThread() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var loggedOnMain: Bool?
+        var finished = false
+        let updater = GGMManifestUpdater(
+            manifestURL: folder.appendingPathComponent("missing.json"),
+            store: GGMManifestStore(appSupportRoot: folder),
+            log: { _ in loggedOnMain = Thread.isMainThread }
+        )
+        updater.refreshIfNeeded(current: .fallback()) { _ in finished = true }
+        let deadline = Date().addingTimeInterval(10)
+        while !finished, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        try expect(finished && loggedOnMain == true, "the log feeds published UI state, so it must run on the main thread")
     }
 
     private static func testGGMManifestJSONSerializationRoundTrip() throws {

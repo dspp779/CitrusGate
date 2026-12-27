@@ -156,7 +156,7 @@ Table 7: "df1468ace0357b92"
 路徑 C 的限制：
 
 - 只接受 `Cmd=06004`／`06006`，且 `ServiceCode`／`ServiceRegion` 必須是新楓之谷（`610074`／`T9`）。
-- 遊戲帳號取自解密後的 `ServiceAccount`。**尚未以真實連結確認此欄位一定存在**；缺少時會拒絕啟動，log 只列出欄位名稱。
+- 遊戲帳號取自解密後的 `ServiceAccount`。2026-12-27 已用真實連結確認可啟動並登入；若缺少此欄位會拒絕啟動，log 只列出欄位名稱。
 - 使用者同意前不會兌換票券：若 macOS 自行把連結交給 CitrusGate，會先詢問。
 - App 執行期間同一個 `SN` 只兌換一次，OTP 請求不會自動重試。
 - log 不記錄完整連結、`Data`、`LaunchTicket`、帳號或 OTP。

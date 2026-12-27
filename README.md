@@ -39,6 +39,7 @@
 - **自動帶入參數登入與啟動**：掃描 QR Code 後自動取得 OTP 並帶入參數啟動遊戲，單一帳號自動一鍵登入。
 - **自動 Quarantine 防護**：啟動前自動清除 macOS 隔離標記 (`com.apple.quarantine`)，避免 Wine / Cyder 權限阻擋。
 - **經典版 NexonPlug 協定整合**：支援網頁 `NexonPlug://` 協定接收與轉發，具備單一實例與冷啟動自動結束機制。
+- **新楓之谷網頁啟動（Modern，選用）**：在新楓之谷的啟動前檢查按「改由 CitrusGate 處理」後，Beanfun 網頁的啟動按鈕（`gamaniagames://`）會直接由 CitrusGate 取得 OTP 並啟動遊戲，不需安裝 Games Manager；同一處可隨時交還給 Cyder。
 - **用戶端一鍵下載**：整合釘選版用戶端下載器 ([cmsdl](docs/cmsdl-maplestory-download.md) / [nxdl](docs/nxdl-classic-download.md))，自動完成解壓與路徑還原。
 
 ## 版本對比

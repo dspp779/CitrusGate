@@ -1,3 +1,4 @@
+import CommonCrypto
 import Foundation
 
 @main
@@ -51,8 +52,13 @@ enum CoreTests {
         try testGGMManifestJSONSerializationRoundTrip()
         try testGGMWebStartPathResolution()
         try testGGMDecryptLaunchData()
+        try testGGMWebLinkValid()
+        try testGGMWebLinkRefusals()
+        try testGGMWebLinkDuplicateDelivery()
+        try testGGMSchemeTargetsCyder()
+        try MainActor.assumeIsolated { try testGGMWebLinkEntryPoint() }
         try ReleaseTests.run()
-        print("CoreTests: 48 tests passed")
+        print("CoreTests: 53 tests passed")
     }
 
 
@@ -1405,6 +1411,142 @@ enum CoreTests {
         )
     }
 
+    // Synthetic values only: never put a real link in this file.
+    private static let webLinkSN = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    private static let webLinkTicket = String(repeating: "a", count: 64)
+
+    /// The inverse of `GGMDataParam.decryptParam`.
+    private static func encryptLaunchData(_ text: String, offset: Int = 5) throws -> String {
+        let key = "0123abcd"
+        var plain = Array(text.utf8)
+        while !plain.count.isMultiple(of: kCCBlockSizeDES) { plain.append(0) }
+        var output = [UInt8](repeating: 0, count: plain.count + kCCBlockSizeDES)
+        var length = 0
+        let status = CCCrypt(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmDES), CCOptions(kCCOptionECBMode),
+                             Array(key.utf8), kCCKeySizeDES, nil, plain, plain.count, &output, output.count, &length)
+        try expect(status == kCCSuccess, "fixture encryption")
+        let cipher = output.prefix(length).map { String(format: "%02x", $0) }.joined()
+        let payload = cipher.prefix(offset + 1) + key + cipher.dropFirst(offset + 1)
+        let table = Array(GGMDataParam.substitutionTables[1 + offset % 4])
+        return String(offset, radix: 16) + String(payload.map { table[$0.hexDigitValue!] })
+    }
+
+    private static func webLink(
+        sn: String? = webLinkSN, command: String? = "06006", params: String, offset: Int = 5
+    ) throws -> String {
+        var fields = ["Region=TW;Production"]
+        if let sn { fields.append("SN=\(sn)") }
+        if let command { fields.append("Cmd=\(command)") }
+        fields.append("Data=\(try encryptLaunchData(params, offset: offset))")
+        return "gamaniagames://" + fields.joined(separator: "&&&&")
+    }
+
+    private static func webLinkParams(
+        ticket: String = webLinkTicket, code: String = "610074", region: String = "T9", account: String? = "T9TESTACCOUNT"
+    ) -> String {
+        "LaunchTicket=\(ticket);ServiceCode=\(code);ServiceRegion=\(region)"
+            + (account.map { ";ServiceAccount=\($0)" } ?? "") + ";BeanfunUrl=https://example.invalid/"
+    }
+
+    private static func testGGMWebLinkValid() throws {
+        let expected = GGMWebLink(sn: webLinkSN, launchTicket: webLinkTicket, accountID: "T9TESTACCOUNT")
+        for offset in 0...15 {
+            let link = try webLink(params: webLinkParams(), offset: offset)
+            let url = try require(URL(string: link), "link must survive URL parsing")
+            try expect(GGMWebLink.handles(url), "scheme must be recognised")
+            let parsed = try GGMWebLink.parse(url.absoluteString)
+            try expect(parsed == expected, "valid link, offset \(offset)")
+        }
+        let link = try webLink(params: webLinkParams())
+        let slash = try GGMWebLink.parse(link + "/")
+        try expect(slash == expected, "trailing slash added by a browser")
+        let encoded = try GGMWebLink.parse(link.replacingOccurrences(of: ";", with: "%3B"))
+        try expect(encoded == expected, "percent-encoded Region")
+        try expect(!GGMWebLink.handles(URL(string: "NexonPlug://x")!), "NexonPlug is not a web launch link")
+        let redacted = DiagnosticRedactor.redact("error for \(link) end; LaunchTicket=\(webLinkTicket);ServiceAccount=T9TESTACCOUNT")
+        for value in [webLinkSN, webLinkTicket, "T9TESTACCOUNT", "Data="] {
+            try expect(!redacted.contains(value), "redaction must cover the whole link")
+        }
+    }
+
+    private static func testGGMWebLinkRefusals() throws {
+        func refusal(_ link: String) -> GGMWebLinkError? {
+            do { _ = try GGMWebLink.parse(link); return nil } catch { return error as? GGMWebLinkError }
+        }
+        let good = webLinkParams()
+        try expect(refusal(try webLink(sn: nil, params: good)) == .missingField("SN"), "missing SN")
+        try expect(refusal(try webLink(command: nil, params: good)) == .missingField("Cmd"), "missing Cmd")
+        try expect(refusal("gamaniagames://Region=TW;Production&&&&SN=\(webLinkSN)&&&&Cmd=06006") == .missingField("Data"), "missing Data")
+        try expect(refusal(try webLink(sn: "x\",\"arch\":\"y", params: good)) == .invalidField("SN"), "SN must not reach the JSON body unchecked")
+        try expect(refusal(try webLink(command: "06009", params: good)) == .unsupportedCommand, "GameSync command")
+        try expect(refusal("gamaniagames://SN=\(webLinkSN)&&&&Cmd=06006&&&&Data=zzzz") == .undecryptableData, "bad Data")
+        try expect(refusal("https://example.invalid/") == .malformed, "wrong scheme")
+
+        let mabinogi = refusal(try webLink(params: webLinkParams(code: "600309", region: "A2")))
+        try expect(mabinogi == .unsupportedGame(name: "新瑪奇"), "wrong game names the game")
+        try expect(refusal(try webLink(params: webLinkParams(region: "XX"))) == .unsupportedGame(name: nil), "wrong region")
+
+        try expect(refusal(try webLink(params: webLinkParams(ticket: "abc"))) == .invalidField("LaunchTicket"), "short ticket")
+        for account in ["a b", "-flag", "a\"b", "帳號"] {
+            try expect(refusal(try webLink(params: webLinkParams(account: account))) == .invalidField("ServiceAccount"), "unsafe account")
+        }
+        let missing = try require(refusal(try webLink(params: webLinkParams(account: nil))), "missing account")
+        try expect(missing == .missingAccount(availableKeys: ["BeanfunUrl", "LaunchTicket", "ServiceCode", "ServiceRegion"]), "lists key names")
+        try expect(!missing.logDescription.contains(webLinkTicket), "log text must not contain values")
+    }
+
+    private static func testGGMWebLinkDuplicateDelivery() throws {
+        var gate = GGMWebLinkGate()
+        try expect(!gate.isUsed(webLinkSN), "a new ticket is usable")
+        let first = gate.markUsed(webLinkSN)
+        let second = gate.markUsed(webLinkSN.uppercased())
+        try expect(first && !second, "one SN is redeemed once")
+        let linked = NexonPlugLinkCheck(state: .linked, otherCopies: [])
+        try expect(!GGMWebLinkCopy.isActive(linked, accepted: false), "handler without consent is not active")
+        try expect(GGMWebLinkCopy.claimTitle(linked, accepted: false) != nil, "consent can be given later")
+        try expect(GGMWebLinkCopy.isActive(linked, accepted: true) && GGMWebLinkCopy.claimTitle(linked, accepted: true) == nil, "active")
+        try expect(gate.isUsed(webLinkSN), "used ticket is remembered")
+        try expect(!gate.isUsed("bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee"), "other tickets are unaffected")
+    }
+
+    /// Refusals only: nothing here gets far enough to open a panel or send a request.
+    @MainActor private static func testGGMWebLinkEntryPoint() throws {
+        let suite = "CitrusGate.CoreTests.\(UUID())"
+        let defaults = try require(UserDefaults(suiteName: suite), "test defaults")
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // Without consent a valid link must not be used, whatever macOS decided.
+        let valid = try require(URL(string: try webLink(params: webLinkParams())), "valid link")
+        let undecided = AppModel(defaults: defaults)
+        var asked = 0
+        undecided.askGGMWebLaunch = { _ in asked += 1; return .cancel }
+        undecided.handleOpenedURL(valid)
+        try expect(asked == 1 && !undecided.isBusy && undecided.selectedGameID == nil, "no launch without consent")
+        try expect(!undecided.ggmWebLaunchAccepted, "cancelling is not consent")
+
+        let model = AppModel(defaults: defaults)
+        model.askGGMWebLaunch = { _ in asked += 1; return .handleHere }
+        let link = try webLink(params: webLinkParams(code: "600309", region: "A2"))
+        let url = try require(URL(string: link), "test link")
+        model.handleOpenedURL(url)
+        try expect(model.errorMessage?.contains("新瑪奇") == true, "wrong game must be explained")
+        try expect(asked == 2 && AppModel(defaults: defaults).ggmWebLaunchAccepted, "consent is asked once and remembered")
+        try expect(model.selectedGameID == nil && !model.isBusy, "a refused link must not change the session")
+        model.clearError()
+        model.handleOpenedURL(url)
+        try expect(model.errorMessage == nil, "a repeated delivery is ignored silently")
+        try expect(model.logText.contains("忽略重複遞送"), "a repeated delivery is logged")
+        for value in ["gamaniagames://", webLinkSN, webLinkTicket, "T9TESTACCOUNT", "Data="] {
+            try expect(!model.logText.contains(value), "the log must not contain link values")
+        }
+    }
+
+    private static func testGGMSchemeTargetsCyder() throws {
+        let uri = "gamaniagames://Region=TW;Production"
+        try expect(BeanfunWebStartOTP.openSchemeArguments(uri: uri) == ["-n", "-b", "local.cyder.app", uri],
+                   "the link must not loop back to CitrusGate")
+        try expect(BeanfunWebStartOTP.schemeOpenCommand(uri: uri) == "open -n -b 'local.cyder.app' '\(uri)'", "copied command")
+    }
+
     private static func testClassicUpdateStatusEnum() throws {
         let none: ClassicUpdateStatus = .none
         let checking: ClassicUpdateStatus = .checking
@@ -1424,9 +1566,9 @@ enum CoreTests {
         }
     }
 
-    private static func expect(_ condition: @autoclosure () -> Bool, _ message: String) throws {
+    private static func expect(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {
 
-        if !condition() { throw TestFailure(message: message) }
+        if try !condition() { throw TestFailure(message: message) }
     }
 
     private static func require<T>(_ value: T?, _ message: String) throws -> T {

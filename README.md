@@ -66,7 +66,7 @@
 - **一般模式**：以精簡介面選擇遊戲與帳號，支援一鍵掃描登入、自動取得 OTP 及遊戲啟動。
 - **進階模式 (Modern 版)**：查看完整 Shell 啟動指令、即時 Debug Log 與敏感參數維護。
 - **楓之谷：經典版支援**：配合 [Cyder 正式版](https://github.com/dspp779/CyderBits/releases/latest) 使用，支援 `NexonPlug://` 帶入參數自動關閉。
-- **新楓之谷雙引擎**：可自由選擇北美官方 **MapleStory Launcher** (CrossOver 25) 或 [Cyder 新楓之谷分支](https://github.com/dspp779/CyderBits/releases/tag/v0.7.0-maplestory)。
+- **新楓之谷雙引擎**：建議使用 [Cyder 正式版](https://github.com/dspp779/CyderBits/releases/latest)（0.11.0 以上），也可改用北美官方 **MapleStory Launcher** (CrossOver 25)。
 
 ## 玩家指南與專題文件
 

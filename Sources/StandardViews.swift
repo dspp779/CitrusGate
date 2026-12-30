@@ -133,21 +133,6 @@ struct ReadinessCard: View {
     }
 }
 
-/// The only text-link button. It dims itself because a fixed colour would not.
-struct CitrusLinkButton: View {
-    let title: String
-    let action: () -> Void
-    @Environment(\.isEnabled) private var enabled
-
-    var body: some View {
-        Button(title, action: action)
-            .buttonStyle(.plain)
-            .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(enabled ? CitrusTheme.accent : CitrusTheme.disabledLabel)
-            .fixedSize()
-    }
-}
-
 struct SectionLabel: View {
     let title: String
     var trailing: String? = nil
@@ -865,7 +850,7 @@ struct AccountPickerView: View {
             .disabled(disabled)
             .accessibilityLabel("啟動\(name)")
 
-            Rectangle().fill(CitrusTheme.onFill.opacity(0.25)).frame(width: 1, height: 26)
+            Rectangle().fill((disabled ? CitrusTheme.disabledLabel : CitrusTheme.onFill).opacity(0.25)).frame(width: 1, height: 26)
 
             Button { showMore.toggle() } label: {
                 Image(systemName: "chevron.down")

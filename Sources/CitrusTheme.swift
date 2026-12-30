@@ -129,6 +129,32 @@ extension ButtonStyle where Self == CitrusSecondaryButton {
     static var citrusSecondary: CitrusSecondaryButton { CitrusSecondaryButton() }
 }
 
+/// The only text-link style, for links and buttons without a frame.
+struct CitrusLinkStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(enabled ? CitrusTheme.accent : CitrusTheme.disabledLabel)
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .contentShape(Rectangle())
+    }
+}
+
+extension ButtonStyle where Self == CitrusLinkStyle {
+    static var citrusLink: CitrusLinkStyle { CitrusLinkStyle() }
+}
+
+struct CitrusLinkButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, action: action).buttonStyle(.citrusLink).fixedSize()
+    }
+}
+
 struct CitrusSectionHeading: View {
     let title: String
 
@@ -150,7 +176,7 @@ struct LaunchReadinessView: View {
                 ReadinessRow(state: item.isReady ? .ok : .warn, title: item.title, detail: item.detail)
             })
             HStack(spacing: 8) {
-                Button(model.chooseExecutableTitle) { model.chooseExecutable(); model.refreshLaunchReadiness() }
+                Button(model.chooseExecutableStandaloneTitle) { model.chooseExecutable(); model.refreshLaunchReadiness() }
                 if model.selectedGame?.id == GameDefinition.mapleStoryClassic.id && !model.isNexonPlugHandler {
                     Button("設定登入連結") { model.claimNexonPlugHandler(); model.refreshLaunchReadiness() }
                 }
@@ -163,8 +189,7 @@ struct LaunchReadinessView: View {
             Link("查看安裝說明", destination: URL(string: model.selectedGame?.id == GameDefinition.mapleStoryClassic.id
                 ? "https://github.com/dspp779/CitrusGate/blob/main/docs/macos-player-guide-classic.md"
                 : "https://github.com/dspp779/CitrusGate/blob/main/docs/macos-player-guide.md")!)
-            .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(CitrusTheme.accent)
+            .buttonStyle(.citrusLink)
         }
         .padding(28)
         .frame(width: 440)

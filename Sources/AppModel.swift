@@ -342,8 +342,10 @@ final class AppModel: ObservableObject {
 
     var games: [GameDefinition] { GameDefinition.all }
 
-    /// One wording for this action on every screen.
+    /// One wording for this action, for rows that already name the executable.
     var chooseExecutableTitle: String { hasValidExecutable ? "更換…" : "選擇現有檔案…" }
+    /// The same action where nothing beside the button says what it changes.
+    var chooseExecutableStandaloneTitle: String { hasValidExecutable ? "更換主程式…" : "選擇現有檔案…" }
 
     var selectedGame: GameDefinition? {
         guard let selectedGameID else { return nil }

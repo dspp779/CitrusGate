@@ -20,7 +20,7 @@ struct UIPreview {
                 let model = AppModel(defaults: defaults)
                 model.configurePreview(state)
                 let baseState = state.replacingOccurrences(of: "advanced-", with: "")
-                if ["update-error", "ready", "launched", "update-available", "classic-launched", "web-link", "web-linked"].contains(baseState) {
+                if ["update-error", "ready", "launched", "update-available", "classic-launched", "web-link", "web-linked", "otp"].contains(baseState) {
                     let fixture = output.appendingPathComponent("fixture-game/MapleStory.exe")
                     try FileManager.default.createDirectory(at: fixture.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try Data("UI fixture".utf8).write(to: fixture)

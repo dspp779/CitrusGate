@@ -498,11 +498,8 @@ struct ContentView: View {
                         Spacer()
                         VStack(alignment: .trailing, spacing: 3) {
                             if let game = model.selectedGame {
-                                CitrusLinkButton(title: model.chooseExecutableTitle) { model.chooseExecutable() }
+                                CitrusLinkButton(title: model.chooseExecutableStandaloneTitle) { model.chooseExecutable() }
                                     .accessibilityLabel("選擇 \(game.executableName)")
-                                Text("·")
-                                    .font(.caption2)
-                                    .foregroundStyle(CitrusTheme.secondary)
                             }
                             HStack(spacing: 6) {
                                 CitrusLinkButton(title: "選擇其他帳號") { model.chooseAnotherAccount() }

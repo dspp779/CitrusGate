@@ -57,7 +57,7 @@ enum CoreTests {
         try testGGMWebLinkRefusals()
         try testGGMWebLinkDuplicateDelivery()
         try testGGMSchemeTargetsCyder()
-        try MainActor.assumeIsolated { try testGGMWebLinkEntryPoint() }
+        try MainActor.assumeIsolated { try testGGMWebLinkEntryPoint(); try testAppUpdateBlocking() }
         try ReleaseTests.run()
         print("CoreTests: 54 tests passed")
     }
@@ -1571,6 +1571,22 @@ enum CoreTests {
     }
 
     /// Refusals only: nothing here gets far enough to open a panel or send a request.
+    @MainActor private static func testAppUpdateBlocking() throws {
+        let suite = "CitrusGateTests.appUpdate.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = AppModel(defaults: defaults)
+        try expect(!model.blocksAppUpdate, "an idle app can update")
+        model.isBusy = true
+        try expect(model.blocksAppUpdate, "a busy app cannot update")
+        model.isBusy = false
+        model.screen = .qr
+        model.qrSecondsRemaining = 30
+        try expect(model.blocksAppUpdate, "an active QR code must not be interrupted")
+        model.qrSecondsRemaining = 0
+        try expect(!model.blocksAppUpdate, "an expired QR code does not hold back updates")
+    }
+
     @MainActor private static func testGGMWebLinkEntryPoint() throws {
         let suite = "CitrusGate.CoreTests.\(UUID())"
         let defaults = try require(UserDefaults(suiteName: suite), "test defaults")

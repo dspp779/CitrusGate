@@ -9,11 +9,17 @@ final class AppReleaseNotice {
 
     private let defaults = UserDefaults.standard
     private var isChecking = false
+    /// The user asked while an automatic check was running; answer when it ends.
+    private var userIsWaiting = false
     /// False while a login, launch or download should not be interrupted.
     private let canInterrupt: () -> Bool
 
     init(canInterrupt: @escaping () -> Bool) {
         self.canInterrupt = canInterrupt
+    }
+
+    private var currentVersion: String {
+        return Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
     var checksAutomatically: Bool {
@@ -29,23 +35,27 @@ final class AppReleaseNotice {
     }
 
     func check(userInitiated: Bool) {
+        userIsWaiting = userIsWaiting || userInitiated
         guard !isChecking else { return }
         isChecking = true
         var request = URLRequest(url: AppReleaseCheck.latestReleaseAPI, cachePolicy: .reloadIgnoringLocalCacheData,
                                  timeoutInterval: 20)
+        request.setValue("CitrusGate-Legacy/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
             let succeeded = (response as? HTTPURLResponse)?.statusCode == 200
             let release = succeeded ? data.flatMap(AppReleaseCheck.release(fromJSON:)) : nil
             // Alerts are modal; showing one from a main-queue block would stall that queue.
-            RunLoop.main.perform { self?.finish(release, succeeded: succeeded, userInitiated: userInitiated) }
+            RunLoop.main.perform { self?.finish(release, succeeded: succeeded) }
             CFRunLoopWakeUp(CFRunLoopGetMain())
         }.resume()
     }
 
-    private func finish(_ release: AppReleaseCheck.Release?, succeeded: Bool, userInitiated: Bool) {
+    private func finish(_ release: AppReleaseCheck.Release?, succeeded: Bool) {
         isChecking = false
-        let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        let userInitiated = userIsWaiting
+        userIsWaiting = false
+        let current = currentVersion
         guard userInitiated || canInterrupt() else { return }
         if succeeded { defaults.set(Date(), forKey: Self.lastCheckKey) }
 

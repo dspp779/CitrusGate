@@ -51,7 +51,9 @@ final class AppController: NSViewController, NSTableViewDataSource, NSTableViewD
     private var pendingClassicPassargTokens: [String]?
     private lazy var releaseNotice = AppReleaseNotice { [weak self] in
         guard let self = self else { return false }
-        return !self.isDownloadingGameClient && !self.quitAfterSuccessfulClassicLaunch
+        // The QR screen stays up until a login has finished loading its accounts.
+        return self.screen != .qr && !self.ggmBusy && !self.isDownloadingGameClient
+            && !self.quitAfterSuccessfulClassicLaunch
     }
     private var isDownloadingGameClient = false {
         didSet { updateGameClientDownloadUI() }

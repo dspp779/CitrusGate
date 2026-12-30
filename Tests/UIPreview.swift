@@ -14,10 +14,13 @@ struct UIPreview {
         let defaults = PreviewDefaults(suiteName: "CitrusGate.UIPreview.\(UUID())")!
         for dark in [false, true] {
             app.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            for state in ["games", "games-returning", "welcome", "ready", "launched", "no-env", "update-available", "classic-launched", "web-link", "web-linked", "accounts-many", "qr", "expired", "accounts", "classic", "update", "minor", "compare", "fallback", "classic-apply", "fresh", "readiness", "classic-copy", "classic-other", "classic-dupe", "update-error", "verifying", "cancelling", "advanced"] {
+            for state in ["games", "games-returning", "welcome", "ready", "launched", "no-env", "update-available", "classic-launched", "web-link", "web-linked", "accounts-many", "qr", "expired", "accounts", "classic", "update", "minor", "compare", "fallback", "classic-apply", "fresh", "readiness", "classic-copy", "classic-other", "classic-dupe", "update-error", "verifying", "cancelling", "advanced",
+                          "advanced-classic", "advanced-classic-copy", "advanced-qr", "advanced-expired", "advanced-accounts", "advanced-otp",
+                          "advanced-update-available", "advanced-update-error"] {
                 let model = AppModel(defaults: defaults)
                 model.configurePreview(state)
-                if ["update-error", "ready", "launched", "update-available", "classic-launched", "web-link", "web-linked"].contains(state) {
+                let baseState = state.replacingOccurrences(of: "advanced-", with: "")
+                if ["update-error", "ready", "launched", "update-available", "classic-launched", "web-link", "web-linked"].contains(baseState) {
                     let fixture = output.appendingPathComponent("fixture-game/MapleStory.exe")
                     try FileManager.default.createDirectory(at: fixture.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try Data("UI fixture".utf8).write(to: fixture)
@@ -34,7 +37,7 @@ struct UIPreview {
                     .environment(\.colorScheme, dark ? .dark : .light)
                     .background(Color(nsColor: .windowBackgroundColor)))
                 let size = AppModel.previewUpdateRoutes[state] != nil ? NSSize(width: 460, height: 400)
-                    : state == "readiness" ? NSSize(width: 440, height: 380) : state == "advanced" ? NSSize(width: 760, height: 720) : NSSize(width: 480, height: 660)
+                    : state == "readiness" ? NSSize(width: 440, height: 380) : state.hasPrefix("advanced") ? NSSize(width: 760, height: 720) : NSSize(width: 480, height: 660)
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                     styleMask: [.borderless], backing: .buffered, defer: false)
                 window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

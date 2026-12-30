@@ -223,6 +223,12 @@ final class AppModel: ObservableObject {
 
     func configurePreview(_ state: String) {
         didStartManifestRefresh = true
+        // "advanced-qr" is the "qr" state shown in advanced mode.
+        if state.hasPrefix("advanced-") {
+            configurePreview(String(state.dropFirst("advanced-".count)))
+            mode = .advanced
+            return
+        }
         if state == "games" { return }
         if state == "games-returning" { lastGameID = GameDefinition.mapleStoryClassic.id; return }
         selectGame(state.hasPrefix("classic") ? .mapleStoryClassic : .mapleStory, autoPickExecutable: false)
@@ -235,8 +241,9 @@ final class AppModel: ObservableObject {
             qrImage = NSImage(cgImage: CIContext().createCGImage(image, from: image.extent)!, size: NSSize(width: 264, height: 264))
             qrSecondsRemaining = state == "expired" ? 0 : 42
             statusMessage = state == "expired" ? "QR Code 已到期，請重新產生。" : "等待手機確認登入"
-        } else if state == "accounts" {
-            screen = .accounts
+        } else if state == "accounts" || state == "otp" {
+            screen = state == "otp" ? .otp : .accounts
+            if state == "otp" { otp = OTPResult(value: "0000000000", retrievedAt: Date(timeIntervalSince1970: 0), commandLine: "") }
             accounts = [GameAccount(id: "preview-a", sn: "fixture-a", displayName: "我的冒險帳號"),
                         GameAccount(id: "preview-b", sn: "fixture-b", displayName: "很長的帳號名稱，用來檢查文字換行與按鈕是否完整顯示")]
             selectedAccountID = accounts.first?.id
@@ -334,6 +341,9 @@ final class AppModel: ObservableObject {
     #endif
 
     var games: [GameDefinition] { GameDefinition.all }
+
+    /// One wording for this action on every screen.
+    var chooseExecutableTitle: String { hasValidExecutable ? "更換…" : "選擇現有檔案…" }
 
     var selectedGame: GameDefinition? {
         guard let selectedGameID else { return nil }

@@ -94,9 +94,10 @@ struct GGMWebLink: Equatable {
             }
             return .launchTicket(ticket)
         }
-        guard let webToken = envelope.webToken, !webToken.isEmpty,
-              let secretCode = envelope.secretCode, !secretCode.isEmpty else {
-            throw GGMWebLinkError.missingCredential(availableKeys: params.keys.sorted())
+        let webToken = envelope.webToken ?? "", secretCode = envelope.secretCode ?? ""
+        let missing = [("WebToken", webToken), ("SecretCode", secretCode)].filter { $0.1.isEmpty }.map { $0.0 }
+        guard missing.isEmpty else {
+            throw GGMWebLinkError.missingCredential(missing: missing, availableKeys: params.keys.sorted())
         }
         // These go into a query string as they are, so nothing may end a value early.
         func checked(_ name: String, _ value: String?, _ pattern: String) throws -> String {
@@ -135,7 +136,7 @@ enum GGMWebLinkError: LocalizedError, Equatable {
     case unsupportedCommand(String)
     case undecryptableData
     case unsupportedGame(name: String?)
-    case missingCredential(availableKeys: [String])
+    case missingCredential(missing: [String], availableKeys: [String])
     case missingAccount(availableKeys: [String])
 
     var errorDescription: String? {
@@ -160,8 +161,8 @@ enum GGMWebLinkError: LocalizedError, Equatable {
     /// Safe for the log: field names and a numeric command only, never other values.
     var logDescription: String {
         switch self {
-        case .missingCredential(let keys):
-            return "沒有 LaunchTicket，也沒有 WebToken／SecretCode，Data 欄位：\(keys.joined(separator: ", "))"
+        case .missingCredential(let missing, let keys):
+            return "沒有 LaunchTicket，也缺少 \(missing.joined(separator: "、"))，Data 欄位：\(keys.joined(separator: ", "))"
         case .missingAccount(let keys):
             return "缺少 ServiceAccount，Data 欄位：\(keys.joined(separator: ", "))"
         case .unsupportedCommand(let command)

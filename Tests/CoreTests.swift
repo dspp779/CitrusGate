@@ -1535,9 +1535,16 @@ enum CoreTests {
         for account in ["a b", "-flag", "a\"b", "帳號"] {
             try expect(refusal(try webLink(params: webLinkParams(account: account))) == .invalidField("ServiceAccount"), "unsafe account")
         }
+        let tokenKeys = ["CreateTime", "ServiceAccount", "ServiceCode", "ServiceRegion", "ppppp"]
         let bare = refusal(try webLink(params: webTokenParams()))
-        try expect(bare == .missingCredential(availableKeys: ["CreateTime", "ServiceAccount", "ServiceCode", "ServiceRegion", "ppppp"]), "no ticket and no token")
+        try expect(bare == .missingCredential(missing: ["WebToken", "SecretCode"], availableKeys: tokenKeys), "no ticket and no token")
         try expect(bare?.logDescription.contains("ABC123") == false, "credential error must not log values")
+        let noSecret = refusal(try webTokenLink(secret: "", params: webTokenParams()))
+        try expect(noSecret == .missingCredential(missing: ["SecretCode"], availableKeys: tokenKeys), "token without secret")
+        try expect(noSecret?.logDescription.contains("缺少 SecretCode，") == true, "names only the missing field")
+        try expect(noSecret?.logDescription.contains("PRIVATETOKEN") == false, "the token it has is not logged")
+        let noToken = refusal(try webTokenLink(token: "", params: webTokenParams()))
+        try expect(noToken == .missingCredential(missing: ["WebToken"], availableKeys: tokenKeys), "secret without token")
         for token in ["a&ServiceCode=1", "a#b", "a b", "a?b"] {
             try expect(refusal(try webTokenLink(token: token, params: webTokenParams())) == .invalidField("WebToken"), "unsafe token")
             try expect(refusal(try webTokenLink(secret: token, params: webTokenParams())) == .invalidField("SecretCode"), "unsafe secret")

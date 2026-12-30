@@ -411,6 +411,7 @@ final class BeanfunClient {
         ggmLaunchHandler = ggmLaunch
         manifestProvider = manifest
         let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil // Request URLs and replies carry tokens and OTPs.
         configuration.httpShouldSetCookies = true
         configuration.httpCookieAcceptPolicy = .always
         configuration.timeoutIntervalForRequest = 30
@@ -422,6 +423,7 @@ final class BeanfunClient {
     func reset() {
         session.invalidateAndCancel()
         let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil // Request URLs and replies carry tokens and OTPs.
         configuration.httpShouldSetCookies = true
         configuration.httpCookieAcceptPolicy = .always
         configuration.timeoutIntervalForRequest = 30

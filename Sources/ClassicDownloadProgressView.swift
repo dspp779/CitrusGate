@@ -58,6 +58,7 @@ struct ClassicDownloadProgressView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Button(model.isCancellingClientDownload ? "正在取消…" : "取消更新") { model.cancelClassicDownload() }
+                    .buttonStyle(.citrusSecondary)
                     .disabled(model.isCancellingClientDownload)
                     .keyboardShortcut(.cancelAction)
             }

@@ -133,19 +133,6 @@ struct ReadinessCard: View {
     }
 }
 
-struct CitrusLinkButton: View {
-    let title: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(title, action: action)
-            .buttonStyle(.plain)
-            .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(CitrusTheme.accent)
-            .fixedSize()
-    }
-}
-
 struct SectionLabel: View {
     let title: String
     var trailing: String? = nil
@@ -427,7 +414,7 @@ struct LaunchPadView: View {
             return ReadinessRow(state: .ok, title: "遊戲主程式",
                                 detail: URL(fileURLWithPath: model.executablePath).lastPathComponent,
                                 help: model.executablePath,
-                                trailing: ("更換…", { model.chooseExecutable() }))
+                                trailing: (model.chooseExecutableTitle, { model.chooseExecutable() }))
         }
         return ReadinessRow(
             state: .warn,
@@ -438,7 +425,7 @@ struct LaunchPadView: View {
                     Button { download() } label: { Label("下載\(game.id == GameDefinition.mapleStoryClassic.id ? "經典版" : game.name)", systemImage: "arrow.down.circle") }
                         .buttonStyle(.citrusProminent)
                 }
-                Button("選擇現有檔案…") { model.chooseExecutable() }
+                Button(model.chooseExecutableTitle) { model.chooseExecutable() }.buttonStyle(.citrusSecondary)
             }
             .controlSize(.small)
             .disabled(controlsDisabled))
@@ -470,7 +457,7 @@ struct LaunchPadView: View {
                 HStack(spacing: 8) {
                     Button("重新檢查") { model.checkClientUpdate() }.buttonStyle(.citrusProminent)
                     if let game {
-                        Button(ClientUpdateUI.forceUpdateButtonTitle(gameID: game.id)) { model.forceUpdateClient() }
+                        Button(ClientUpdateUI.forceUpdateButtonTitle(gameID: game.id)) { model.forceUpdateClient() }.buttonStyle(.citrusSecondary)
                     }
                 }
                 .controlSize(.small).disabled(controlsDisabled)))
@@ -492,11 +479,12 @@ struct LaunchPadView: View {
                     Button(fix) { model.claimNexonPlugHandler() }.buttonStyle(.citrusProminent)
                 }
                 if check.state == .temporaryLocation {
-                    Button("在 Finder 顯示這個 App") { model.revealInFinder([Bundle.main.bundleURL]) }
+                    Button("在 Finder 顯示這個 App") { model.revealInFinder([Bundle.main.bundleURL]) }.buttonStyle(.citrusSecondary)
                 } else if !copies.isEmpty {
                     Button(copies.count == 1 ? "在 Finder 顯示該副本" : "在 Finder 顯示 \(copies.count) 個副本") {
                         model.revealInFinder(copies)
                     }
+                    .buttonStyle(.citrusSecondary)
                 }
             }
             .controlSize(.small).disabled(model.isBusy))
@@ -531,7 +519,7 @@ struct LaunchPadView: View {
             actions: AnyView(HStack(spacing: 8) {
                 Link("查看安裝說明", destination: isClassic ? classicGuideURL : helpGuideURL)
                     .buttonStyle(.citrusProminent)
-                Button("重新檢查") { model.refreshLaunchReadiness() }
+                Button("重新檢查") { model.refreshLaunchReadiness() }.buttonStyle(.citrusSecondary)
             }
             .controlSize(.small))
         )
@@ -796,10 +784,10 @@ struct AccountPickerView: View {
             rows.append(ReadinessRow(state: .ok, title: "遊戲主程式",
                                      detail: URL(fileURLWithPath: model.executablePath).lastPathComponent,
                                      help: model.executablePath,
-                                     trailing: ("更換…", { model.chooseExecutable() })))
+                                     trailing: (model.chooseExecutableTitle, { model.chooseExecutable() })))
         } else {
             rows.append(ReadinessRow(state: .warn, title: "尚未選擇 \(model.selectedGame?.executableName ?? "主程式")",
-                                     trailing: ("選擇…", { model.chooseExecutable() })))
+                                     trailing: (model.chooseExecutableTitle, { model.chooseExecutable() })))
         }
         let environment = model.launchEnvironment
         rows.append(ReadinessRow(state: environment.isReady ? .ok : .warn, title: "啟動方式", detail: environment.detail,
@@ -832,6 +820,7 @@ struct AccountPickerView: View {
                             .font(.system(size: 11.5)).foregroundStyle(CitrusTheme.ok)
                     }
                 }
+                .buttonStyle(.citrusSecondary)
                 .controlSize(.small)
             }
         }
@@ -861,7 +850,7 @@ struct AccountPickerView: View {
             .disabled(disabled)
             .accessibilityLabel("啟動\(name)")
 
-            Rectangle().fill(CitrusTheme.onFill.opacity(0.25)).frame(width: 1, height: 26)
+            Rectangle().fill((disabled ? CitrusTheme.disabledLabel : CitrusTheme.onFill).opacity(0.25)).frame(width: 1, height: 26)
 
             Button { showMore.toggle() } label: {
                 Image(systemName: "chevron.down")
@@ -874,8 +863,8 @@ struct AccountPickerView: View {
             .popover(isPresented: $showMore, arrowEdge: .top) { moreMenu }
         }
         .font(.system(size: 15, weight: .semibold))
-        .foregroundStyle(disabled ? CitrusTheme.secondary : CitrusTheme.onFill)
-        .background(disabled ? Color.primary.opacity(0.10) : CitrusTheme.fill)
+        .foregroundStyle(disabled ? CitrusTheme.disabledLabel : CitrusTheme.onFill)
+        .background(disabled ? CitrusTheme.disabledFill : CitrusTheme.fill)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 

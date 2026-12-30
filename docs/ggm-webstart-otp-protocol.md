@@ -151,12 +151,14 @@ Table 7: "df1468ace0357b92"
 | **A. 原生 OTP** | 本 App 離線解密 `Data` → POST v2 → DES 解 OTP → Cyder 正式版開 `MapleStory.exe` | `open -n -b local.cyder.app /path/MapleStory.exe --args ...` |
 | **B. Scheme 啟動** | 本 App 組 `gamaniagames://` → 指定交給 Cyder（不經系統 handler，避免連結繞回 CitrusGate） | `open -n -b local.cyder.app 'gamaniagames://Region=...&&&&SN=...&&&&Cmd=06006&&&&Data=...'` |
 
-| **C. 網頁啟動** | Beanfun 網頁開啟 `gamaniagames://` → 本 App 接收、離線解密 `Data` → POST v2 → 開 `MapleStory.exe` | 由瀏覽器觸發（Modern 版，需先在 App 內設為處理程式） |
+| **C. 網頁啟動** | Beanfun 網頁開啟 `gamaniagames://` → 本 App 接收、離線解密 `Data` → POST v2（艾爾之光等舊格式為 GET `get_webstart_otp.ashx`）→ 開連結指定的遊戲 | 由瀏覽器觸發（Modern 版，需先在 App 內設為處理程式） |
 
 路徑 C 的限制：
 
-- 只接受 `Cmd=06004`／`06006`，且 `ServiceCode`／`ServiceRegion` 必須是新楓之谷（`610074`／`T9`）。
-- 遊戲帳號取自解密後的 `ServiceAccount`。2026-12-27 已用真實連結確認可啟動並登入；若缺少此欄位會拒絕啟動，log 只列出欄位名稱。
+- 只接受 `Cmd=06004`／`06006`，且 `ServiceCode`／`ServiceRegion` 必須是新楓之谷（`610074`／`T9`）、新瑪奇（`600309`／`A2`）或艾爾之光（`300148`／`AF`）。
+- 新瑪奇的真實連結可開啟遊戲，但 2026-12-30 實測登入失敗，在 App 內掃描登入也一樣。用戶端在 Cyder 下要 4–5 分鐘才會啟動，推測 OTP 已過期，尚未證實（[CyderBits#73](https://github.com/dspp779/CyderBits/issues/73)）。App 內掃描登入時，這兩款同樣走舊版 `get_webstart_otp.ashx`；2026-12-30 實測艾爾之光的真實連結，`Data` 不含 `LaunchTicket`，只有 `ServiceCode`、`ServiceRegion`、`ServiceAccount`、`CreateTime`、`ppppp`、`BeanfunUrl`、`WebStartPatch`。依官方 `ggm.js`，頁面有 `webToken` 與 `secretCode` 時，會以 `WebToken=`、`SecretCode=` 放在連結中 `Data` 之前。
+- 這種連結改以 `GET get_webstart_otp.ashx` 取得 OTP，不帶 Cookie，主機固定為 `tw.beanfun.com`（不採用連結內的 `BeanfunUrl`）。2026-12-30 已用艾爾之光的真實連結確認可取得 OTP、啟動遊戲並登入。
+- 遊戲帳號取自解密後的 `ServiceAccount`。2026-12-27 已用真實的新楓之谷連結確認可啟動並登入；若缺少此欄位會拒絕啟動，log 只列出欄位名稱。
 - 使用者同意前不會兌換票券：若 macOS 自行把連結交給 CitrusGate，會先詢問。
 - App 執行期間同一個 `SN` 只兌換一次，OTP 請求不會自動重試。
 - log 不記錄完整連結、`Data`、`LaunchTicket`、帳號或 OTP。

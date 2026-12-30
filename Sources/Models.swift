@@ -118,6 +118,9 @@ struct GameDefinition: Identifiable, Hashable {
 
     var usesBeanfunQR: Bool { authFlow == .beanfunQR }
 
+    /// Can be started from a `gamaniagames://` link. Classic uses NexonPlug instead.
+    var supportsWebLaunch: Bool { usesBeanfunQR && supportsAutomaticLogin }
+
     func gameArguments(accountID: String, otp: String) -> [String] {
         switch launchStyle {
         case .mapleStory:

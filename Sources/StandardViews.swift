@@ -409,7 +409,7 @@ struct LaunchPadView: View {
         if supportsClientUpdates { rows.append(versionRow) }
         if isClassic { rows.append(linkRow) }
         rows.append(environmentRow)
-        if game?.id == GameDefinition.mapleStory.id { rows.append(webLinkRow) }
+        if game?.supportsWebLaunch == true { rows.append(webLinkRow) }
         return rows
     }
 

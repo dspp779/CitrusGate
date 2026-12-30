@@ -1260,7 +1260,7 @@ final class AppModel: ObservableObject {
     private static func showGGMWebLaunchAlert(alternative: String?) -> GGMWebLaunchChoice {
         let alert = NSAlert()
         alert.messageText = "要由 CitrusGate 從 Beanfun 網頁啟動遊戲嗎？"
-        alert.informativeText = "macOS 將網頁的啟動連結交給了 CitrusGate。同意後，之後的啟動連結也會由 CitrusGate 處理；可隨時在新楓之谷的啟動前檢查中更改。"
+        alert.informativeText = "macOS 將網頁的啟動連結交給了 CitrusGate。同意後，之後的啟動連結也會由 CitrusGate 處理；可隨時在遊戲的啟動前檢查中更改。"
         alert.addButton(withTitle: "由 CitrusGate 啟動")
         if let alternative { alert.addButton(withTitle: "交還給 \(alternative)") }
         alert.addButton(withTitle: "取消")
@@ -1660,8 +1660,8 @@ final class AppModel: ObservableObject {
             LaunchReadinessItem(title: "系統預設開啟程式", detail: defaultApp != nil ? "已設定 .exe 的開啟程式" : "尚未設定預設程式，可改用 Cyder 啟動。", isReady: defaultApp != nil),
             LaunchReadinessItem(title: "Cyder", detail: cyder != nil ? "已找到此遊戲的 Cyder 版本" : "未找到此遊戲的 Cyder 版本，請依安裝說明設定。", isReady: cyder != nil)
         ]
+        if game.supportsWebLaunch { refreshGGMWebLinkStatus() }
         if game.id == GameDefinition.mapleStory.id {
-            refreshGGMWebLinkStatus()
             let oemReady = NSWorkspace.shared.urlForApplication(withBundleIdentifier: OpenLauncher.cyderMapleStoryOEMBundleIdentifier) != nil
             readinessItems.append(LaunchReadinessItem(title: "Cyder 新楓之谷分支（選用）", detail: oemReady ? "可供進階模式使用" : "未安裝不影響 Cyder 正式版的啟動方式。", isReady: oemReady))
             let wineReady = FileManager.default.isExecutableFile(atPath: MapleStoryWineLauncher.wineExecutableURL().path)
@@ -1713,7 +1713,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Beanfun page → `gamaniagames://` → OTP → MapleStory.exe, without Games
+    /// Beanfun page → `gamaniagames://` → OTP → the game named in the link, without Games
     /// Manager. Everything that can fail locally is checked before the ticket is
     /// used, because a used ticket cannot be sent again. Nothing here may log the
     /// link, `Data`, the ticket, the account ID or the OTP.
@@ -1772,7 +1772,7 @@ final class AppModel: ObservableObject {
             return
         }
 
-        let game = GameDefinition.mapleStory
+        let game = link.game
         if selectedGameID != game.id {
             selectGame(game, autoPickExecutable: false)
         } else if screen == .games {
@@ -1814,9 +1814,18 @@ final class AppModel: ObservableObject {
         otpTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let result = try await client.fetchOTPV2(
-                    launchTicket: link.launchTicket, schemeSN: link.sn, accountID: link.accountID, game: game
-                )
+                let result: OTPResult
+                switch link.credential {
+                case let .launchTicket(ticket):
+                    result = try await client.fetchOTPV2(
+                        launchTicket: ticket, schemeSN: link.sn, accountID: link.accountID, game: game
+                    )
+                case let .webToken(webToken, secretCode, ppppp, createTime):
+                    result = try await client.fetchWebLinkOTP(
+                        sn: link.sn, webToken: webToken, secretCode: secretCode, ppppp: ppppp,
+                        createTime: createTime, accountID: link.accountID, game: game
+                    )
+                }
                 try Task.checkCancellation()
                 statusMessage = "正在開啟\(game.name)…"
                 openWebLaunchedGame(game, path: path, launcher: launcher, arguments: game.openArguments(

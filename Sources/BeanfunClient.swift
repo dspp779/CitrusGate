@@ -411,6 +411,7 @@ final class BeanfunClient {
         ggmLaunchHandler = ggmLaunch
         manifestProvider = manifest
         let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil // Request URLs and replies carry tokens and OTPs.
         configuration.httpShouldSetCookies = true
         configuration.httpCookieAcceptPolicy = .always
         configuration.timeoutIntervalForRequest = 30
@@ -422,6 +423,7 @@ final class BeanfunClient {
     func reset() {
         session.invalidateAndCancel()
         let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil // Request URLs and replies carry tokens and OTPs.
         configuration.httpShouldSetCookies = true
         configuration.httpCookieAcceptPolicy = .always
         configuration.timeoutIntervalForRequest = 30
@@ -735,7 +737,16 @@ final class BeanfunClient {
             d: BeanfunWebStartOTP.cacheBuster()
         )
         let otpResponse = try await request(otpURL, referer: session.step2URL)
-        let envelope = try text(otpResponse.data).trimmingCharacters(in: .whitespacesAndNewlines)
+        let otp = try decodeWebStartOTP(try text(otpResponse.data))
+        let commandLine = game.commandLine(accountID: account.id, otp: otp)
+        log("  OTP 解密成功：\(otp.count) 字元")
+        secret("  OTP=\(otp)")
+        return OTPResult(value: otp, retrievedAt: Date(), commandLine: commandLine)
+    }
+
+    /// Decodes the `1;<key><cipher>` reply of `get_webstart_otp.ashx`.
+    private func decodeWebStartOTP(_ response: String) throws -> String {
+        let envelope = response.trimmingCharacters(in: .whitespacesAndNewlines)
         let parts = envelope.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false)
         guard parts.count == 2 else {
             throw BeanfunError.parse("OTP 回應格式不正確：\(envelope.prefix(200))")
@@ -765,10 +776,51 @@ final class BeanfunClient {
         guard let otp = String(data: plaintext, encoding: .utf8), !otp.isEmpty else {
             throw BeanfunError.parse("OTP 解密結果不是 UTF-8")
         }
-        let commandLine = game.commandLine(accountID: account.id, otp: otp)
+        return otp
+    }
+
+    /// The older OTP request, with every value taken from a web link. It
+    /// sends no cookies, so a login made in this app is never mixed in.
+    /// The host is fixed: the link's own `BeanfunUrl` must not choose where the
+    /// token goes. The URL holds secrets, so it is never logged or put in an error.
+    func fetchWebLinkOTP(
+        sn: String,
+        webToken: String,
+        secretCode: String,
+        ppppp: String,
+        createTime: String,
+        accountID: String,
+        game: GameDefinition
+    ) async throws -> OTPResult {
+        let endpoint = "https://\(Self.host)/beanfun_block/generic_handlers/get_webstart_otp.ashx"
+        guard let url = try? BeanfunWebStartOTP.makeURL(
+            host: Self.host, sn: sn, webToken: webToken, secretCode: secretCode, ppppp: ppppp,
+            serviceCode: game.serviceCode, serviceRegion: game.serviceRegion,
+            serviceAccount: accountID, createTime: createTime, d: BeanfunWebStartOTP.cacheBuster()
+        ) else { throw BeanfunError.invalidURL(endpoint) }
+        var request = URLRequest(url: url)
+        request.httpShouldHandleCookies = false
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("*/*", forHTTPHeaderField: "Accept")
+        log("  → GET \(endpoint)（無 Cookie）")
+        let (data, response) = try await session.data(for: request)
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse else {
+            throw BeanfunError.network("沒有 HTTP response")
+        }
+        log("  ← HTTP \(http.statusCode)，收到 \(data.count) bytes")
+        guard (200..<400).contains(http.statusCode) else {
+            throw BeanfunError.http(http.statusCode, endpoint, "")
+        }
+        let otp: String
+        do {
+            otp = try decodeWebStartOTP(try text(data))
+        } catch BeanfunError.expired {
+            // The shared wording asks for a QR scan, which this launch never used.
+            throw BeanfunError.rejected("網頁的登入階段已過期")
+        }
         log("  OTP 解密成功：\(otp.count) 字元")
-        secret("  OTP=\(otp)")
-        return OTPResult(value: otp, retrievedAt: Date(), commandLine: commandLine)
+        return OTPResult(value: otp, retrievedAt: Date(), commandLine: game.commandLine(accountID: accountID, otp: otp))
     }
 
     /// step2 + record only. Does **not** POST otp_v2, so GGM can consume LaunchTicket.

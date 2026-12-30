@@ -1465,8 +1465,19 @@ enum CoreTests {
             + (account.map { ";ServiceAccount=\($0)" } ?? "") + ";BeanfunUrl=https://example.invalid/"
     }
 
+    private static func webTokenLink(
+        token: String = "PRIVATETOKEN/", secret: String = "PRIVATESECRET", params: String
+    ) throws -> String {
+        try webLink(command: "06004", params: params)
+            .replacingOccurrences(of: "&&&&Data=", with: "&&&&WebToken=\(token)&&&&SecretCode=\(secret)&&&&Data=")
+    }
+
+    private static func webTokenParams(createTime: String = "2026-10-07 12:34:56", ppppp: String = "ABC123") -> String {
+        "ServiceCode=300148;ServiceRegion=AF;ServiceAccount=T9TESTACCOUNT;CreateTime=\(createTime);ppppp=\(ppppp)"
+    }
+
     private static func testGGMWebLinkValid() throws {
-        let expected = GGMWebLink(sn: webLinkSN, launchTicket: webLinkTicket, accountID: "T9TESTACCOUNT")
+        let expected = GGMWebLink(game: .mapleStory, sn: webLinkSN, credential: .launchTicket(webLinkTicket), accountID: "T9TESTACCOUNT")
         for offset in 0...15 {
             let link = try webLink(params: webLinkParams(), offset: offset)
             let url = try require(URL(string: link), "link must survive URL parsing")
@@ -1475,6 +1486,20 @@ enum CoreTests {
             try expect(parsed == expected, "valid link, offset \(offset)")
         }
         let link = try webLink(params: webLinkParams())
+        for (id, code, region) in [("mabinogi", "600309", "A2"), ("elsword", "300148", "AF")] {
+            for command in ["06004", "06006"] {
+                let other = try GGMWebLink.parse(webLink(command: command, params: webLinkParams(code: code, region: region)))
+                try expect(other.game.id == id && other.credential == .launchTicket(webLinkTicket) && other.accountID == "T9TESTACCOUNT",
+                           "\(id) link, Cmd \(command)")
+            }
+        }
+        // The shape of a real Elsword link: token and secret beside Data, no ticket.
+        for time in ["2026-10-07 12:34:56", "2026-10-07%2012:34:56", "2026-10-07+12:34:56"] {
+            let older = try GGMWebLink.parse(webTokenLink(params: webTokenParams(createTime: time)))
+            try expect(older.game.id == "elsword" && older.sn == webLinkSN && older.accountID == "T9TESTACCOUNT", "older link")
+            try expect(older.credential == .webToken("PRIVATETOKEN/", secretCode: "PRIVATESECRET", ppppp: "ABC123",
+                                                     createTime: "2026-10-07 12:34:56"), "older link credential, \(time)")
+        }
         let slash = try GGMWebLink.parse(link + "/")
         try expect(slash == expected, "trailing slash added by a browser")
         let encoded = try GGMWebLink.parse(link.replacingOccurrences(of: ";", with: "%3B"))
@@ -1495,18 +1520,30 @@ enum CoreTests {
         try expect(refusal(try webLink(command: nil, params: good)) == .missingField("Cmd"), "missing Cmd")
         try expect(refusal("gamaniagames://Region=TW;Production&&&&SN=\(webLinkSN)&&&&Cmd=06006") == .missingField("Data"), "missing Data")
         try expect(refusal(try webLink(sn: "x\",\"arch\":\"y", params: good)) == .invalidField("SN"), "SN must not reach the JSON body unchecked")
-        try expect(refusal(try webLink(command: "06009", params: good)) == .unsupportedCommand, "GameSync command")
+        try expect(refusal(try webLink(command: "06009", params: good)) == .unsupportedCommand("06009"), "GameSync command")
+        try expect(GGMWebLinkError.unsupportedCommand("06009").logDescription.contains("06009"), "command code is logged")
+        try expect(!GGMWebLinkError.unsupportedCommand("x=secret").logDescription.contains("secret"), "odd commands are not logged")
         try expect(refusal("gamaniagames://SN=\(webLinkSN)&&&&Cmd=06006&&&&Data=zzzz") == .undecryptableData, "bad Data")
         try expect(refusal("https://example.invalid/") == .malformed, "wrong scheme")
 
-        let mabinogi = refusal(try webLink(params: webLinkParams(code: "600309", region: "A2")))
-        try expect(mabinogi == .unsupportedGame(name: "新瑪奇"), "wrong game names the game")
+        let classic = refusal(try webLink(params: webLinkParams(code: "2982", region: "CL")))
+        try expect(classic == .unsupportedGame(name: "新楓之谷：經典版"), "Classic uses NexonPlug, not this link")
+        try expect(refusal(try webLink(params: webLinkParams(code: "300148", region: "A2"))) == .unsupportedGame(name: nil), "code and region must match")
         try expect(refusal(try webLink(params: webLinkParams(region: "XX"))) == .unsupportedGame(name: nil), "wrong region")
 
         try expect(refusal(try webLink(params: webLinkParams(ticket: "abc"))) == .invalidField("LaunchTicket"), "short ticket")
         for account in ["a b", "-flag", "a\"b", "帳號"] {
             try expect(refusal(try webLink(params: webLinkParams(account: account))) == .invalidField("ServiceAccount"), "unsafe account")
         }
+        let bare = refusal(try webLink(params: webTokenParams()))
+        try expect(bare == .missingCredential(availableKeys: ["CreateTime", "ServiceAccount", "ServiceCode", "ServiceRegion", "ppppp"]), "no ticket and no token")
+        try expect(bare?.logDescription.contains("ABC123") == false, "credential error must not log values")
+        for token in ["a&ServiceCode=1", "a#b", "a b", "a?b"] {
+            try expect(refusal(try webTokenLink(token: token, params: webTokenParams())) == .invalidField("WebToken"), "unsafe token")
+            try expect(refusal(try webTokenLink(secret: token, params: webTokenParams())) == .invalidField("SecretCode"), "unsafe secret")
+        }
+        try expect(refusal(try webTokenLink(params: webTokenParams(createTime: "1#2345678"))) == .invalidField("CreateTime"), "unsafe time")
+        try expect(refusal(try webTokenLink(params: webTokenParams(ppppp: "a#b"))) == .invalidField("ppppp"), "unsafe ppppp")
         let missing = try require(refusal(try webLink(params: webLinkParams(account: nil))), "missing account")
         try expect(missing == .missingAccount(availableKeys: ["BeanfunUrl", "LaunchTicket", "ServiceCode", "ServiceRegion"]), "lists key names")
         try expect(!missing.logDescription.contains(webLinkTicket), "log text must not contain values")
@@ -1542,10 +1579,10 @@ enum CoreTests {
 
         let model = AppModel(defaults: defaults)
         model.askGGMWebLaunch = { _ in asked += 1; return .handleHere }
-        let link = try webLink(params: webLinkParams(code: "600309", region: "A2"))
+        let link = try webLink(params: webLinkParams(code: "2982", region: "CL"))
         let url = try require(URL(string: link), "test link")
         model.handleOpenedURL(url)
-        try expect(model.errorMessage?.contains("新瑪奇") == true, "wrong game must be explained")
+        try expect(model.errorMessage?.contains("「新楓之谷：經典版」") == true, "wrong game must be explained")
         try expect(asked == 2 && AppModel(defaults: defaults).ggmWebLaunchAccepted, "consent is asked once and remembered")
         try expect(model.selectedGameID == nil && !model.isBusy, "a refused link must not change the session")
         model.clearError()

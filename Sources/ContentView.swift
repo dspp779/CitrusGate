@@ -132,6 +132,7 @@ struct ContentView: View {
                     }
                 }
                 Divider()
+                Button("檢查 CitrusGate 更新…") { model.checkForAppUpdate?() }
                 Button("匯出診斷紀錄…") { model.exportDiagnostics() }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold))

@@ -12,6 +12,6 @@ sources=("${(@)sources:#*/main.swift}")
   "$project_dir/Sources/NxdlDownloader.swift" "$project_dir/Sources/GameClientDiskGate.swift" \
   "$project_dir/Sources/ClientSupport.swift" "$project_dir/Sources/NexonPlugLink.swift" "$project_dir/Sources/GGMDataParam.swift" \
   "$project_dir/Sources/GGMManifest.swift" "$project_dir/Sources/GGMManifestStore.swift" \
-  "$project_dir/Sources/GGMManifestUpdater.swift" "$project_dir/Tests/LegacyUIPreview.swift" \
+  "$project_dir/Sources/GGMManifestUpdater.swift" "$project_dir/Sources/AppReleaseCheck.swift" "$project_dir/Tests/LegacyUIPreview.swift" \
   -o "$build_dir/LegacyUIPreview"
 "$build_dir/LegacyUIPreview" "$build_dir/screenshots"

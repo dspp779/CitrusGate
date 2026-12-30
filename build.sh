@@ -20,6 +20,7 @@ for arg in "$@"; do
 done
 
 source "$project_dir/scripts/build-environment.zsh"
+sparkle_dir="$("$project_dir/scripts/fetch-sparkle.sh")"
 
 export TMPDIR="$build_dir/tmp"
 mkdir -p "$build_dir/arm64" "$build_dir/x86_64" "$module_cache" "$TMPDIR"
@@ -30,6 +31,8 @@ common_flags=(
     -sdk "$sdk"
     -module-cache-path "$module_cache"
     -parse-as-library
+    -F "$sparkle_dir" -framework Sparkle
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks
 )
 
 echo "Building arm64…"
@@ -56,6 +59,16 @@ lipo -create \
     "$build_dir/x86_64/BeanfunOTP" \
     -output "$app_dir/Contents/MacOS/BeanfunOTP"
 chmod 755 "$app_dir/Contents/MacOS/BeanfunOTP"
+
+# Sparkle's XPC services are only for sandboxed apps. Its nested code must be
+# signed from the inside out, and never with codesign --deep.
+sparkle_framework="$app_dir/Contents/Frameworks/Sparkle.framework"
+rm -rf "$sparkle_framework"
+mkdir -p "$app_dir/Contents/Frameworks"
+ditto "$sparkle_dir/Sparkle.framework" "$sparkle_framework"
+rm -rf "$sparkle_framework/XPCServices" "$sparkle_framework/Versions/B/XPCServices"
+cp "$sparkle_dir/LICENSE" "$app_dir/Contents/Resources/Sparkle-LICENSE.txt"
+sparkle_code=("$sparkle_framework/Versions/B/Autoupdate" "$sparkle_framework/Versions/B/Updater.app" "$sparkle_framework")
 
 if [[ "$do_release_sign" == true ]]; then
     echo "Release signing and notarization requested."
@@ -105,7 +118,9 @@ if [[ "$do_release_sign" == true ]]; then
 
     if [[ -n "$IDENTITY" ]]; then
         echo "Signing with Developer ID identity: $IDENTITY"
-        codesign --force --timestamp --options runtime --sign "$IDENTITY" --keychain "$KEYCHAIN_PATH" "$app_dir"
+        for item in "${sparkle_code[@]}" "$app_dir"; do
+            codesign --force --timestamp --options runtime --sign "$IDENTITY" --keychain "$KEYCHAIN_PATH" "$item"
+        done
     else
         print -u2 "Release requires a Developer ID identity; refusing ad-hoc fallback."
         exit 1
@@ -129,7 +144,9 @@ if [[ "$do_release_sign" == true ]]; then
     fi
 else
     echo "Performing standard ad-hoc code signing..."
-    codesign --force --sign - "$app_dir"
+    for item in "${sparkle_code[@]}" "$app_dir"; do
+        codesign --force --sign - "$item"
+    done
 fi
 
 echo "Built: $app_dir"

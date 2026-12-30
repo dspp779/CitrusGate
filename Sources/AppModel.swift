@@ -151,6 +151,8 @@ final class AppModel: ObservableObject {
     private static let duplicateURLWindow: TimeInterval = 2
     /// Set when a web launch link arrives during cold-start; cleared only by process exit.
     private(set) var quitAfterSuccessfulWebLaunch = false
+    /// Set by the app at startup; nil in tests and previews.
+    var checkForAppUpdate: (() -> Void)?
     private var loginTask: Task<Void, Never>?
     private var otpTask: Task<Void, Never>?
     private var otpCountdownTask: Task<Void, Never>?

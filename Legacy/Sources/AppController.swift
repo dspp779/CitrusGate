@@ -49,6 +49,10 @@ final class AppController: NSViewController, NSTableViewDataSource, NSTableViewD
     private var loginCompletionInFlight = false
     private var quitAfterSuccessfulClassicLaunch = false
     private var pendingClassicPassargTokens: [String]?
+    private lazy var releaseNotice = AppReleaseNotice { [weak self] in
+        guard let self = self else { return false }
+        return !self.isDownloadingGameClient && !self.quitAfterSuccessfulClassicLaunch
+    }
     private var isDownloadingGameClient = false {
         didSet { updateGameClientDownloadUI() }
     }
@@ -772,11 +776,33 @@ final class AppController: NSViewController, NSTableViewDataSource, NSTableViewD
         updateItem.target = self
         exeSubMenu.addItem(updateItem)
 
+        exeSubMenu.addItem(.separator())
+        let releaseItem = NSMenuItem(title: "檢查 CitrusGate 更新…", action: #selector(handleCheckRelease), keyEquivalent: "")
+        releaseItem.target = self
+        exeSubMenu.addItem(releaseItem)
+        let autoReleaseItem = NSMenuItem(title: "自動檢查更新", action: #selector(handleToggleReleaseCheck(_:)), keyEquivalent: "")
+        autoReleaseItem.target = self
+        exeSubMenu.addItem(autoReleaseItem)
+
         exeMenuItem.submenu = exeSubMenu
         mainMenu.addItem(exeMenuItem)
     }
 
+    /// Called shortly after launch, once any link that started the app has arrived.
+    func checkReleaseAutomatically() { releaseNotice.checkAutomatically() }
+
+    @objc private func handleCheckRelease() { releaseNotice.check(userInitiated: true) }
+
+    @objc private func handleToggleReleaseCheck(_ sender: NSMenuItem) {
+        releaseNotice.checksAutomatically = !releaseNotice.checksAutomatically
+    }
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(handleToggleReleaseCheck(_:)) {
+            menuItem.state = releaseNotice.checksAutomatically ? .on : .off
+            return true
+        }
+        if menuItem.action == #selector(handleCheckRelease) { return !isDownloadingGameClient }
         guard !isDownloadingGameClient, let game = selectedGame else { return false }
         if menuItem.action == #selector(handleDownloadMenuAction) || menuItem.action == #selector(handleUpdateMenuAction) {
             return game.id == GameDefinition.mapleStory.id || game.id == GameDefinition.mapleStoryClassic.id

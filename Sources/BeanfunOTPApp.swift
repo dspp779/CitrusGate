@@ -80,6 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct BeanfunOTPApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel()
+    @StateObject private var updater = AppUpdater()
 
     /// SwiftUI delivers links while holding its update lock. Handling one can show
     /// a modal dialog, which must not run under that lock, so wait for the next
@@ -96,6 +97,7 @@ struct BeanfunOTPApp: App {
         Window("CitrusGate", id: "main") {
             ContentView(model: model)
                 .onAppear {
+                    updater.attach(to: model)
                     appDelegate.onOpenURLs = { [appDelegate] urls in
                         open(urls, fromColdStart: appDelegate.isWithinColdStartURLWindow)
                     }
@@ -112,6 +114,14 @@ struct BeanfunOTPApp: App {
             CommandGroup(replacing: .sidebar) { }
             CommandGroup(replacing: .toolbar) { }
             CommandGroup(after: .appInfo) {
+                Button("檢查 CitrusGate 更新…") { updater.checkForUpdates() }
+                    .disabled(!updater.canCheckForUpdates || model.isBusy)
+                Toggle("自動檢查更新", isOn: Binding(
+                    get: { updater.automaticallyChecks }, set: { updater.setAutomaticallyChecks($0) }))
+                Toggle("自動下載並安裝更新", isOn: Binding(
+                    get: { updater.automaticallyInstalls }, set: { updater.setAutomaticallyInstalls($0) }))
+                    .disabled(!updater.automaticallyChecks)
+                Divider()
                 Button("關閉並結束 CitrusGate") {
                     NSApp.terminate(nil)
                 }

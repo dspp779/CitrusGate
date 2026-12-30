@@ -10,6 +10,7 @@ enum ReleaseTests {
         if try !value() { throw Failure(message: message) }
     }
     static func run() throws {
+        try testAppReleaseCheck()
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("citrus-release-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -342,6 +343,28 @@ enum ReleaseTests {
         try check(LaunchPreflight.destinationProblem(root) == nil, "writable destination")
         try testUpdateStages()
         print("ReleaseTests: update routing, migration safety, redaction, preflight and progress regressions passed")
+    }
+    private static func testAppReleaseCheck() throws {
+        for (new, old) in [("1.0.0", "0.11.0"), ("0.11.1", "0.11.0"), ("0.10.0", "0.9.1"), ("1.0.1", "1.0")] {
+            try check(AppReleaseCheck.isNewer(new, than: old), "\(new) is newer than \(old)")
+            try check(!AppReleaseCheck.isNewer(old, than: new), "\(old) is not newer than \(new)")
+        }
+        for (new, old) in [("1.0", "1.0.0"), ("1.0.0-beta", "0.11.0"), ("", "0.11.0"), ("1..0", "0.11.0"), ("-1", "0.1")] {
+            try check(!AppReleaseCheck.isNewer(new, than: old), "\(new) must not be offered over \(old)")
+        }
+        func parse(_ tag: String, asset: String = "CitrusGate-Legacy-1.0.0-macOS.zip", extra: String = "") -> AppReleaseCheck.Release? {
+            AppReleaseCheck.release(fromJSON: Data("{\"tag_name\":\"\(tag)\",\"assets\":[{\"name\":\"\(asset)\"}]\(extra)}".utf8))
+        }
+        try check(parse("v1.0.0")?.version == "1.0.0", "release tag parsed")
+        try check(parse("v1.0.0", asset: "CitrusGate-1.0.0-macOS.zip") == nil, "release without a Legacy download is ignored")
+        try check(parse("v1.0.0", extra: ",\"prerelease\":true") == nil, "prerelease is ignored")
+        try check(parse("nightly") == nil, "non-version tag is ignored")
+        try check(AppReleaseCheck.release(fromJSON: Data("oops".utf8)) == nil, "invalid JSON is ignored")
+        let now = Date()
+        try check(AppReleaseCheck.isDue(lastCheck: nil, now: now), "first check is due")
+        try check(!AppReleaseCheck.isDue(lastCheck: now.addingTimeInterval(-3600), now: now), "checked an hour ago")
+        try check(AppReleaseCheck.isDue(lastCheck: now.addingTimeInterval(-86400), now: now), "checked a day ago")
+        try check(AppReleaseCheck.isDue(lastCheck: now.addingTimeInterval(3600), now: now), "clock moved back")
     }
     private static func tryCurrent(_ text: String) -> Bool {
         (try? ClientUpdateInspection.cmsdl(exitCode: 0, output: text).isCurrent) == true

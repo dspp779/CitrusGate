@@ -34,6 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.window = window
         NSApp.activate(ignoringOtherApps: true)
         flushPendingURLs()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak controller] in
+            controller?.checkReleaseAutomatically()
+        }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

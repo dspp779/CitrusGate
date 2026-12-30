@@ -57,7 +57,8 @@ sources=("$source_dir"/*.swift \
     "$project_dir/Sources/GGMDataParam.swift" \
   "$project_dir/Sources/GGMManifest.swift" \
   "$project_dir/Sources/GGMManifestStore.swift" \
-  "$project_dir/Sources/GGMManifestUpdater.swift")
+  "$project_dir/Sources/GGMManifestUpdater.swift" \
+  "$project_dir/Sources/AppReleaseCheck.swift")
 
 "$swift_bin" -swift-version 5 \
     -sdk "$sdk" \

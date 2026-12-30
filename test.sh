@@ -24,6 +24,7 @@ mkdir -p "$build_dir" "$module_cache"
     "$project_dir/Sources/BeanfunClient.swift" \
     "$project_dir/Sources/NxdlDownloader.swift" \
     "$project_dir/Sources/GameClientDiskGate.swift" \
+    "$project_dir/Sources/AppReleaseCheck.swift" \
     "$project_dir/Sources/AppModel.swift" \
     "$project_dir/Tests/ReleaseTests.swift" \
     "$project_dir/Tests/CoreTests.swift" \

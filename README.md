@@ -47,6 +47,7 @@
 - **自動 Quarantine 防護**：啟動前自動清除 macOS 隔離標記 (`com.apple.quarantine`)，避免 Wine / Cyder 權限阻擋。
 - **經典版 NexonPlug 協定整合**：支援網頁 `NexonPlug://` 協定接收與轉發，具備單一實例與冷啟動自動結束機制。
 - **網頁啟動（Modern，選用）**：支援新楓之谷、新瑪奇、艾爾之光（新瑪奇可開啟遊戲，但目前在 Cyder 下登入會失敗，見 [CyderBits#73](https://github.com/dspp779/CyderBits/issues/73)）。在遊戲的啟動前檢查按「改由 CitrusGate 處理」後，Beanfun 網頁的啟動按鈕（`gamaniagames://`）會直接由 CitrusGate 取得 OTP 並啟動遊戲，不需安裝 Games Manager；同一處可隨時交還給 Cyder。
+- **CitrusGate 自動更新**：Modern 版每天檢查新版，顯示更新內容後可直接安裝，也可設為自動下載並安裝；Legacy 版只提示新版並開啟下載頁。見 [App 更新說明](docs/app-updates.md)。
 - **用戶端一鍵下載**：整合釘選版用戶端下載器 ([cmsdl](docs/cmsdl-maplestory-download.md) / [nxdl](docs/nxdl-classic-download.md))，自動完成解壓與路徑還原。
 
 ## 版本對比
@@ -73,6 +74,7 @@
 - 📖 [新楓之谷：經典版安裝與遊玩教學](docs/macos-player-guide-classic.md)
 - ⚙️ [cmsdl 新楓之谷下載整合說明](docs/cmsdl-maplestory-download.md)
 - ⚙️ [nxdl 經典版下載整合說明](docs/nxdl-classic-download.md)
+- ⚙️ [CitrusGate App 更新說明](docs/app-updates.md)
 
 ## 快速建置與測試
 
@@ -88,7 +90,7 @@ cd CitrusGate
 
 ## 建置環境與正式發布
 
-建置使用 macOS Command Line Tools／Xcode 的 Swift 編譯器與 SDK。圖示由原生 AppKit 產生，不需要 NumPy、Pillow 或 iconutil。測試另外使用 Python 3 標準函式庫。
+建置使用 macOS Command Line Tools／Xcode 的 Swift 編譯器與 SDK。Modern 版另外使用固定版本的 [Sparkle](https://sparkle-project.org)，首次建置時由 `scripts/fetch-sparkle.sh` 下載到 `.build/` 並核對 SHA-256。圖示由原生 AppKit 產生，不需要 NumPy、Pillow 或 iconutil。測試另外使用 Python 3 標準函式庫。
 
 共用腳本會避開要求缺失 SwiftUI State macro 的 SDK；可用 `SDKROOT` 明確指定 SDK、`SWIFTC` 指定編譯器。Legacy 10.12 需要包含 Intel 的 back-deployment 靜態程式庫。可先執行 `./scripts/fetch-legacy-compat.sh`，只在 `.build/` 下載與解出官方固定版本元件；需約 1.5 GB 下載量及解壓暫存空間。若目前工具鏈只提供 arm64，可用 `LEGACY_SWIFT_RUNTIME_DIR` 指向官方 Swift 6.1.2 套件解出的 `usr/lib/swift/macosx`，腳本會明確連入相容庫；動態 runtime 仍取用 macOS 10.9 起支援的 Swift 5.0 back-deployment 目錄。整個流程不替換系統工具。
 

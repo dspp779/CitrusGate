@@ -151,6 +151,9 @@ final class AppModel: ObservableObject {
     private static let duplicateURLWindow: TimeInterval = 2
     /// Set when a web launch link arrives during cold-start; cleared only by process exit.
     private(set) var quitAfterSuccessfulWebLaunch = false
+    /// Set by the app at startup; nil in tests and previews.
+    var checkForAppUpdate: (() -> Void)?
+    @Published var canCheckForAppUpdate = false
     private var loginTask: Task<Void, Never>?
     private var otpTask: Task<Void, Never>?
     private var otpCountdownTask: Task<Void, Never>?
@@ -366,6 +369,12 @@ final class AppModel: ObservableObject {
 
     var areLaunchButtonsDisabled: Bool {
         launchUIPhase != .idle || isBusy
+    }
+
+    /// True while an update window or a relaunch of CitrusGate would interrupt
+    /// something. A QR code waiting to be scanned is not `isBusy`, but counts.
+    var blocksAppUpdate: Bool {
+        areLaunchButtonsDisabled || isDownloadingGameClient || (screen == .qr && qrSecondsRemaining > 0)
     }
 
     var fullLaunchCommand: String? {

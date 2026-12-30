@@ -28,6 +28,12 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/dspp779/CitrusGate/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>AdAoI9i9idRVTA01gOe1YAspyd+JKHIH+7lnj+FR1b4=</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>CFBundleURLTypes</key>
